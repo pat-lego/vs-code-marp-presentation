@@ -115,6 +115,11 @@ test("resolveCommand normalizes portable Python runtimes", () => {
   });
 });
 
+test("resolveCommand rejects unsupported or incomplete runtimes", () => {
+  assert.throws(() => resolveCommand({ runtime: "python" }, "darwin"), /require a script/);
+  assert.throws(() => resolveCommand({ runtime: "shell", script: "demo.sh" }, "darwin"), /Unsupported demo runtime/);
+});
+
 test("resolveDemoSteps expands bootstrap and showcase steps", () => {
   const steps = resolveDemoSteps({
     bootstrap: { runtime: "python", script: "bootstrap.py" },

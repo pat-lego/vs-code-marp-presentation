@@ -166,11 +166,13 @@ function resolveCommand(command, platform = process.platform) {
     const script = command.script;
     const args = Array.isArray(command.arguments) ? command.arguments : [];
     if (command.runtime === "python") {
+      if (typeof script !== "string" || !script) throw new Error("Python demo commands require a script");
       return platform === "win32"
         ? { program: "py", args: ["-3", script, ...args] }
         : { program: "python3", args: [script, ...args] };
     }
     if (command.runtime === "node") {
+      if (typeof script !== "string" || !script) throw new Error("Node demo commands require a script");
       return { program: process.execPath, args: [script, ...args] };
     }
     if (command.runtime === "docker-compose") {

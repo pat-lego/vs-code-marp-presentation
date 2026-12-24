@@ -1,10 +1,26 @@
 {
   "name": "vs-code-marp-presentation",
-  "displayName": "Marp Presentation with Instructor Notes",
-  "description": "Present a Marp-generated PDF while showing English speaker notes in a linked VS Code panel.",
-  "version": "0.1.0",
+  "displayName": "Course Presenter for Marp",
+  "description": "Resolve course coordinates, present Marp PDFs and keep instructor notes and classroom demos in sync.",
+  "version": "0.2.0",
   "publisher": "pat-lego",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pat-lego/vs-code-marp-presentation.git"
+  },
+  "homepage": "https://github.com/pat-lego/vs-code-marp-presentation#readme",
+  "keywords": [
+    "marp",
+    "presentations",
+    "speaker notes",
+    "education",
+    "courseware"
+  ],
+  "galleryBanner": {
+    "color": "#172033",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },

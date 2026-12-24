@@ -61,35 +61,52 @@ function notesHtml(webview, notesForSlides, context) {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${token}';">
   <style>
     :root { color-scheme: light dark; }
-    body { font: 15px system-ui; padding: 1.2rem; line-height: 1.5; }
-    h1 { font-size: 1.1rem; margin-top: 0; }
-    h2 { font-size: .95rem; margin-bottom: .35rem; }
-    #metadata, #demo { border: 1px solid #6666; border-radius: .35rem; padding: .65rem; margin-bottom: 1rem; }
-    #progress { color: #888; margin-bottom: 1rem; }
-    #note { white-space: pre-wrap; border-left: 3px solid #4da3ff; padding-left: 1rem; min-height: 12rem; }
-    #demo-lines { white-space: pre-wrap; color: #aaa; font-size: .85rem; }
-    #demo-output { white-space: pre-wrap; overflow: auto; max-height: 14rem; font-size: .78rem; background: #1118; padding: .6rem; }
-    .controls { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
-    button { padding: .45rem .8rem; }
-    .hint { color: #888; font-size: .85rem; margin-top: 1rem; }
+    body { font: 14px system-ui, -apple-system, sans-serif; padding: 1.5rem; line-height: 1.55; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
+    .shell { max-width: 980px; margin: 0 auto; }
+    .eyebrow { color: var(--vscode-textLink-foreground); font-size: .72rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    h1 { font-size: 1.45rem; line-height: 1.2; margin: .25rem 0 .3rem; }
+    h2 { font-size: .88rem; letter-spacing: .04em; margin: 0 0 .5rem; text-transform: uppercase; }
+    .subtle { color: var(--vscode-descriptionForeground); }
+    #metadata { margin: 0 0 1.4rem; color: var(--vscode-descriptionForeground); }
+    #demo, #note-card { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; background: var(--vscode-sideBar-background); }
+    #demo { border-left: 3px solid var(--vscode-charts-green); }
+    #demo-lines { white-space: pre-wrap; color: var(--vscode-descriptionForeground); font-size: .88rem; }
+    #demo-output { white-space: pre-wrap; overflow: auto; max-height: 14rem; font: .78rem ui-monospace, SFMono-Regular, monospace; background: var(--vscode-terminal-background); color: var(--vscode-terminal-foreground); border-radius: 5px; padding: .75rem; margin: .8rem 0 0; }
+    .slide-header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: .5rem; }
+    #progress { color: var(--vscode-descriptionForeground); font-size: .82rem; font-weight: 600; }
+    #demo-status { color: var(--vscode-charts-green); font-size: .78rem; font-weight: 600; }
+    .progress-track { height: 4px; overflow: hidden; border-radius: 99px; background: var(--vscode-progressBar-background); opacity: .35; margin-bottom: 1rem; }
+    #progress-fill { height: 100%; width: 0; background: var(--vscode-progressBar-background); transition: width .15s ease; }
+    #note { white-space: pre-wrap; border-left: 3px solid var(--vscode-textLink-foreground); padding: 1.1rem 1.2rem; min-height: 12rem; font-size: 1.02rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1rem; }
+    button { border: 1px solid var(--vscode-button-border, transparent); border-radius: 5px; padding: .5rem .9rem; color: var(--vscode-button-foreground); background: var(--vscode-button-background); cursor: pointer; font-weight: 600; }
+    button:hover { background: var(--vscode-button-hoverBackground); }
+    button.secondary { color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground); }
+    button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+    button:disabled { opacity: .6; cursor: default; }
+    .hint { color: var(--vscode-descriptionForeground); font-size: .82rem; margin-top: 1rem; }
   </style>
 </head>
 <body>
+<main class="shell">
+  <div class="eyebrow">Course Presenter</div>
   <h1>Instructor notes</h1>
-  <div id="metadata"></div>
+  <div id="metadata" class="subtle"></div>
   <div id="demo">
     <h2>Demo setup</h2>
     <div id="demo-lines"></div>
-    <div class="controls"><button id="run-demo">Start demo</button></div>
+    <div class="controls"><button id="run-demo">Start demo</button><span id="demo-status" class="subtle"></span></div>
     <pre id="demo-output" hidden></pre>
   </div>
-  <div id="progress"></div>
-  <div id="note"></div>
+  <div class="slide-header"><span id="progress"></span><span id="demo-status-inline" class="subtle"></span></div>
+  <div class="progress-track"><div id="progress-fill"></div></div>
+  <section id="note-card"><div id="note"></div></section>
   <div class="controls">
-    <button id="previous">Previous</button>
-    <button id="next">Next</button>
+    <button id="previous" class="secondary">Previous slide</button>
+    <button id="next">Next slide</button>
   </div>
   <div class="hint">The PDF view follows this slide. Notes are English-only and are not part of the student deck.</div>
+</main>
   <script nonce="${token}">
     const notes = ${serializedNotes};
     const context = ${serializedContext};
@@ -100,7 +117,9 @@ function notesHtml(webview, notesForSlides, context) {
     const demoLines = document.getElementById('demo-lines');
     const demoOutput = document.getElementById('demo-output');
     const runDemoButton = document.getElementById('run-demo');
+    const demoStatus = document.getElementById('demo-status');
     const progress = document.getElementById('progress');
+    const progressFill = document.getElementById('progress-fill');
     const note = document.getElementById('note');
     metadata.textContent = context.header || 'Direct presentation';
     demoLines.textContent = (context.demoLines || []).join('\\n');
@@ -108,6 +127,7 @@ function notesHtml(webview, notesForSlides, context) {
     function render(nextIndex) {
       index = Math.max(0, Math.min(nextIndex, notes.length - 1));
       progress.textContent = 'Slide ' + (index + 1) + ' of ' + notes.length;
+      progressFill.style.width = (((index + 1) / notes.length) * 100) + '%';
       note.textContent = notes[index] || 'No speaker note was found for this slide.';
       vscode.postMessage({ type: 'setIndex', index });
     }
@@ -131,6 +151,7 @@ function notesHtml(webview, notesForSlides, context) {
       if (event.data.type === 'demoStatus') {
         runDemoButton.textContent = event.data.label;
         runDemoButton.disabled = event.data.running;
+        demoStatus.textContent = event.data.running ? 'Running' : event.data.label;
       }
     });
     render(0);
@@ -183,32 +204,51 @@ function sidebarHtml(webview) {
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${token}';">
   <style>
-    body { font: 13px system-ui; padding: 10px; }
-    input, button { box-sizing: border-box; width: 100%; margin: 4px 0; padding: 6px; }
-    button { cursor: pointer; }
-    .muted { color: #888; }
-    .card { border: 1px solid #6666; border-radius: 4px; padding: 8px; margin-top: 10px; }
-    .resource { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
-    .resource button { width: auto; flex: 1; margin: 0; }
+    body { font: 13px system-ui, -apple-system, sans-serif; padding: 12px; color: var(--vscode-foreground); background: var(--vscode-sideBar-background); }
+    .brand { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .brand-mark { width: 24px; height: 24px; border: 1px solid var(--vscode-textLink-foreground); border-radius: 6px; display: grid; place-items: center; color: var(--vscode-textLink-foreground); font-weight: 800; }
+    h1 { font-size: 1.05rem; margin: 0; }
+    h2 { font-size: .78rem; margin: 16px 0 6px; text-transform: uppercase; letter-spacing: .08em; color: var(--vscode-descriptionForeground); }
+    p { line-height: 1.45; }
+    .muted { color: var(--vscode-descriptionForeground); }
+    .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; }
+    .field { display: grid; gap: 5px; margin-top: 12px; }
+    label { color: var(--vscode-descriptionForeground); font-size: .78rem; font-weight: 600; }
+    input, button { box-sizing: border-box; width: 100%; margin: 0; padding: 7px 8px; border-radius: 5px; font: inherit; }
+    input { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); }
+    input:focus { outline: 1px solid var(--vscode-focusBorder); }
+    button { border: 1px solid var(--vscode-button-border, transparent); color: var(--vscode-button-foreground); background: var(--vscode-button-background); cursor: pointer; font-weight: 600; }
+    button:hover { background: var(--vscode-button-hoverBackground); }
+    button.secondary { color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground); }
+    button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+    .actions { display: grid; gap: 6px; margin-top: 10px; }
+    .card { border: 1px solid var(--vscode-panel-border); border-radius: 7px; padding: 10px; margin-top: 14px; background: var(--vscode-editor-background); }
+    .week-title { font-size: .97rem; font-weight: 700; line-height: 1.35; }
+    .objective { border-left: 2px solid var(--vscode-textLink-foreground); padding-left: 8px; margin: 10px 0 12px; }
+    .resource { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 7px; padding: 7px 0; border-top: 1px solid var(--vscode-panel-border); }
+    .resource-label { font-size: .84rem; }
+    .resource button { width: auto; padding: 5px 8px; }
+    .status { margin-top: 10px; padding: 7px 8px; border-radius: 5px; background: var(--vscode-textBlockQuote-background); color: var(--vscode-descriptionForeground); }
     #objective { white-space: pre-wrap; }
   </style>
 </head>
 <body>
-  <strong>Course Presenter</strong>
-  <p class="muted">Set the cloned courses root, then enter a coordinate.</p>
-  <button id="set-root">Set course root</button>
-  <div id="manifest" class="muted"></div>
-  <input id="coordinate" placeholder="INF1099:week-03:fr" aria-label="Course coordinate">
-  <button id="load">Load week</button>
+  <div class="brand"><div class="brand-mark">C</div><h1>Course Presenter</h1></div>
+  <p class="muted">Resolve a course coordinate into the presentation, resources and demo for today’s class.</p>
+  <h2>Course root</h2>
+  <button id="set-root" class="secondary">Choose cloned courses folder</button>
+  <div id="manifest" class="muted path"></div>
+  <div class="field"><label for="coordinate">Course coordinate</label><input id="coordinate" placeholder="INF1099:week-03:fr" aria-label="Course coordinate"></div>
+  <div class="actions"><button id="load">Load weekly plan</button></div>
   <div id="card" class="card" hidden>
-    <strong id="header"></strong>
-    <p id="objective"></p>
-    <div class="resource" id="presentation-row"><button id="present">Presentation</button></div>
-    <div class="resource" id="lab-row"><span id="lab-label">Lab</span><button id="lab">Open lab</button></div>
-    <div class="resource" id="quiz-row"><span id="quiz-label">Quiz</span><button id="quiz">Open quiz</button></div>
-    <div class="resource" id="demo-row"><span id="demo-label">Demo</span><button id="demo">Present + start demo</button></div>
+    <div id="header" class="week-title"></div>
+    <p id="objective" class="objective"></p>
+    <div class="resource" id="presentation-row"><span class="resource-label">Presentation</span><button id="present">Present</button></div>
+    <div class="resource" id="lab-row"><span class="resource-label">Lab</span><button id="lab">Open lab</button></div>
+    <div class="resource" id="quiz-row"><span class="resource-label">Quiz</span><button id="quiz">Open quiz</button></div>
+    <div class="resource" id="demo-row"><span class="resource-label">Demo</span><button id="demo">Start demo</button></div>
   </div>
-  <p id="status" class="muted"></p>
+  <div id="status" class="status" hidden></div>
   <script nonce="${token}">
     const vscode = acquireVsCodeApi();
     const coordinate = document.getElementById('coordinate');
@@ -218,6 +258,7 @@ function sidebarHtml(webview) {
     const rows = { lab: document.getElementById('lab-row'), quiz: document.getElementById('quiz-row'), demo: document.getElementById('demo-row') };
     document.getElementById('set-root').addEventListener('click', () => vscode.postMessage({ type: 'setRoot' }));
     document.getElementById('load').addEventListener('click', () => vscode.postMessage({ type: 'load', coordinate: coordinate.value }));
+    coordinate.addEventListener('keydown', (event) => { if (event.key === 'Enter') vscode.postMessage({ type: 'load', coordinate: coordinate.value }); });
     document.getElementById('present').addEventListener('click', () => vscode.postMessage({ type: 'present' }));
     document.getElementById('lab').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'lab' }));
     document.getElementById('quiz').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'quiz' }));
@@ -227,6 +268,7 @@ function sidebarHtml(webview) {
       if (data.type !== 'state') return;
       manifest.textContent = data.manifest || 'No course root selected';
       status.textContent = data.status || '';
+      status.hidden = !data.status;
       if (!data.resolved) { card.hidden = true; return; }
       card.hidden = false;
       document.getElementById('header').textContent = data.resolved.header;

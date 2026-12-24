@@ -1,0 +1,31 @@
+{
+  "name": "vs-code-marp-presentation",
+  "displayName": "Marp Presentation with Instructor Notes",
+  "description": "Present a Marp-generated PDF while showing English speaker notes in a linked VS Code panel.",
+  "version": "0.1.0",
+  "publisher": "pat-lego",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:marpPresentation.openPresenter"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "marpPresentation.openPresenter",
+        "title": "Marp Presentation: Open Presenter"
+      }
+    ]
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/core.js && node --check src/extension.js",
+    "package": "vsce package"
+  }
+}

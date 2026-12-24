@@ -204,9 +204,9 @@ function sidebarHtml(webview) {
     <strong id="header"></strong>
     <p id="objective"></p>
     <div class="resource" id="presentation-row"><button id="present">Presentation</button></div>
-    <div class="resource" id="lab-row"><button id="lab">Lab</button></div>
-    <div class="resource" id="quiz-row"><button id="quiz">Quiz</button></div>
-    <div class="resource" id="demo-row"><button id="demo">Demo</button></div>
+    <div class="resource" id="lab-row"><span id="lab-label">Lab</span><button id="lab">Open lab</button></div>
+    <div class="resource" id="quiz-row"><span id="quiz-label">Quiz</span><button id="quiz">Open quiz</button></div>
+    <div class="resource" id="demo-row"><span id="demo-label">Demo</span><button id="demo">Present + start demo</button></div>
   </div>
   <p id="status" class="muted"></p>
   <script nonce="${token}">
@@ -231,7 +231,11 @@ function sidebarHtml(webview) {
       card.hidden = false;
       document.getElementById('header').textContent = data.resolved.header;
       document.getElementById('objective').textContent = data.resolved.objective || 'Objective not listed in the manifest.';
-      for (const key of Object.keys(rows)) rows[key].hidden = !data.resolved[key];
+      for (const key of Object.keys(rows)) {
+        const available = Boolean(data.resolved[key]);
+        rows[key].querySelector('span').textContent = key[0].toUpperCase() + key.slice(1) + ': ' + (available ? 'available' : 'not applicable');
+        rows[key].querySelector('button').hidden = !available;
+      }
     });
   </script>
 </body>

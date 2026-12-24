@@ -164,6 +164,197 @@ async function chooseFile(title, extensions) {
   return selection && selection[0] ? selection[0] : undefined;
 }
 
+function findCourseManifest(rootPath) {
+  const direct = path.join(rootPath, "course.json");
+  if (fs.existsSync(direct)) return direct;
+  for (const entry of fs.readdirSync(rootPath, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const candidate = path.join(rootPath, entry.name, "course.json");
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+function sidebarHtml(webview) {
+  const token = nonce();
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${token}';">
+  <style>
+    body { font: 13px system-ui; padding: 10px; }
+    input, button { box-sizing: border-box; width: 100%; margin: 4px 0; padding: 6px; }
+    button { cursor: pointer; }
+    .muted { color: #888; }
+    .card { border: 1px solid #6666; border-radius: 4px; padding: 8px; margin-top: 10px; }
+    .resource { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+    .resource button { width: auto; flex: 1; margin: 0; }
+    #objective { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <strong>Course Presenter</strong>
+  <p class="muted">Set the cloned courses root, then enter a coordinate.</p>
+  <button id="set-root">Set course root</button>
+  <div id="manifest" class="muted"></div>
+  <input id="coordinate" placeholder="INF1099:week-03:fr" aria-label="Course coordinate">
+  <button id="load">Load week</button>
+  <div id="card" class="card" hidden>
+    <strong id="header"></strong>
+    <p id="objective"></p>
+    <div class="resource" id="presentation-row"><button id="present">Presentation</button></div>
+    <div class="resource" id="lab-row"><button id="lab">Lab</button></div>
+    <div class="resource" id="quiz-row"><button id="quiz">Quiz</button></div>
+    <div class="resource" id="demo-row"><button id="demo">Demo</button></div>
+  </div>
+  <p id="status" class="muted"></p>
+  <script nonce="${token}">
+    const vscode = acquireVsCodeApi();
+    const coordinate = document.getElementById('coordinate');
+    const card = document.getElementById('card');
+    const status = document.getElementById('status');
+    const manifest = document.getElementById('manifest');
+    const rows = { lab: document.getElementById('lab-row'), quiz: document.getElementById('quiz-row'), demo: document.getElementById('demo-row') };
+    document.getElementById('set-root').addEventListener('click', () => vscode.postMessage({ type: 'setRoot' }));
+    document.getElementById('load').addEventListener('click', () => vscode.postMessage({ type: 'load', coordinate: coordinate.value }));
+    document.getElementById('present').addEventListener('click', () => vscode.postMessage({ type: 'present' }));
+    document.getElementById('lab').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'lab' }));
+    document.getElementById('quiz').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'quiz' }));
+    document.getElementById('demo').addEventListener('click', () => vscode.postMessage({ type: 'demo' }));
+    window.addEventListener('message', (event) => {
+      const data = event.data || {};
+      if (data.type !== 'state') return;
+      manifest.textContent = data.manifest || 'No course root selected';
+      status.textContent = data.status || '';
+      if (!data.resolved) { card.hidden = true; return; }
+      card.hidden = false;
+      document.getElementById('header').textContent = data.resolved.header;
+      document.getElementById('objective').textContent = data.resolved.objective || 'Objective not listed in the manifest.';
+      for (const key of Object.keys(rows)) rows[key].hidden = !data.resolved[key];
+    });
+  </script>
+</body>
+</html>`;
+}
+
+class CourseNavigatorProvider {
+  constructor(context) {
+    this.context = context;
+    this.view = undefined;
+    this.manifestPath = context.workspaceState.get("marpPresentation.courseManifest");
+    this.current = undefined;
+  }
+
+  resolveWebviewView(webviewView) {
+    this.view = webviewView;
+    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.html = sidebarHtml(webviewView.webview);
+    webviewView.webview.onDidReceiveMessage((message) => this.handleMessage(message));
+    this.sendState();
+  }
+
+  sendState(status = "") {
+    const resolved = this.current && {
+      header: `${this.current.resolved.courseId} · Week ${this.current.resolved.weekKey} · ${this.current.resolved.language.toUpperCase()} · ${this.current.resolved.title}`,
+      objective: this.current.resolved.objective,
+      presentation: true,
+      lab: Boolean(this.current.resolved.lab),
+      quiz: Boolean(this.current.resolved.quiz),
+      demo: Boolean(this.current.resolved.demo),
+    };
+    this.view?.webview.postMessage({
+      type: "state",
+      manifest: this.manifestPath ? path.dirname(this.manifestPath) : "No course root selected",
+      resolved,
+      status,
+    });
+  }
+
+  async chooseCourseRoot() {
+    const selection = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectMany: false, openLabel: "Use course root" });
+    if (!selection || !selection[0]) return;
+    const manifestPath = findCourseManifest(selection[0].fsPath);
+    if (!manifestPath) {
+      vscode.window.showErrorMessage("No course.json was found at that folder or one level below it.");
+      return;
+    }
+    this.manifestPath = manifestPath;
+    await this.context.workspaceState.update("marpPresentation.courseManifest", manifestPath);
+    this.sendState("Course root saved.");
+  }
+
+  async getManifestPath() {
+    if (this.manifestPath && fs.existsSync(this.manifestPath)) return this.manifestPath;
+    const roots = vscode.workspace.workspaceFolders || [];
+    for (const root of roots) {
+      const found = findCourseManifest(root.uri.fsPath);
+      if (found) {
+        this.manifestPath = found;
+        await this.context.workspaceState.update("marpPresentation.courseManifest", found);
+        return found;
+      }
+    }
+    return undefined;
+  }
+
+  async loadCoordinate(coordinate) {
+    const manifestPath = await this.getManifestPath();
+    if (!manifestPath) {
+      this.sendState("Set the course root first.");
+      vscode.window.showErrorMessage("Select the cloned courses root with Set course root.");
+      return;
+    }
+    try {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+      const resolved = resolveCourseCoordinate(manifest, coordinate);
+      const manifestRoot = path.dirname(manifestPath);
+      const pdfPath = resolveManifestPath(manifestRoot, resolved.presentation.pdf);
+      const instructorPath = resolveManifestPath(manifestRoot, resolved.presentation.instructor);
+      if (!fs.existsSync(pdfPath)) throw new Error(`Student PDF not found: ${resolved.presentation.pdf}`);
+      if (!fs.existsSync(instructorPath)) throw new Error(`Instructor deck not found: ${resolved.presentation.instructor}`);
+      this.current = { manifestPath, manifestRoot, resolved, pdfPath, instructorPath };
+      this.sendState("Week loaded. Choose Presentation, Lab, Quiz or Demo.");
+    } catch (error) {
+      this.current = undefined;
+      this.sendState(`Could not load ${coordinate}: ${error.message}`);
+      vscode.window.showErrorMessage(`Could not load ${coordinate}: ${error.message}`);
+    }
+  }
+
+  presentCurrent(startDemo = false) {
+    if (!this.current) return;
+    openLinkedPresenter({
+      pdfPath: this.current.pdfPath,
+      instructorPath: this.current.instructorPath,
+      title: `${this.current.resolved.courseId} Week ${this.current.resolved.weekKey} ${this.current.resolved.language.toUpperCase()}`,
+      resolved: this.current.resolved,
+      manifestRoot: this.current.manifestRoot,
+    });
+    if (startDemo) runDemo();
+  }
+
+  async openResource(resource) {
+    if (!this.current || !this.current.resolved[resource]) return;
+    try {
+      const resourcePath = resolveManifestPath(this.current.manifestRoot, this.current.resolved[resource]);
+      const document = await vscode.workspace.openTextDocument(resourcePath);
+      await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
+    } catch (error) {
+      vscode.window.showErrorMessage(`Could not open ${resource}: ${error.message}`);
+    }
+  }
+
+  async handleMessage(message) {
+    if (!message) return;
+    if (message.type === "setRoot") return this.chooseCourseRoot();
+    if (message.type === "load") return this.loadCoordinate(message.coordinate);
+    if (message.type === "present") return this.presentCurrent(false);
+    if (message.type === "demo") return this.presentCurrent(true);
+    if (message.type === "openResource") return this.openResource(message.resource);
+  }
+}
+
 function runCommand(step, cwd, outputChannel) {
   return new Promise((resolve, reject) => {
     outputChannel.appendLine(`$ ${step.program} ${step.args.join(" ")}`);
@@ -323,8 +514,11 @@ async function openCourseCoordinate() {
 }
 
 function activate(context) {
+  const courseProvider = new CourseNavigatorProvider(context);
+  context.subscriptions.push(vscode.window.registerWebviewViewProvider("marpCourse.navigator", courseProvider));
   context.subscriptions.push(vscode.commands.registerCommand("marpPresentation.openPresenter", openPresenter));
   context.subscriptions.push(vscode.commands.registerCommand("marpPresentation.openCourse", openCourseCoordinate));
+  context.subscriptions.push(vscode.commands.registerCommand("marpPresentation.setCourseRoot", () => courseProvider.chooseCourseRoot()));
 }
 
 function deactivate() {

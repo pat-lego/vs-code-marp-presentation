@@ -125,6 +125,11 @@ function resolveCourseCoordinate(manifest, coordinate, requestedLanguage) {
   if (!presentation || !presentation.pdf || !presentation.instructor) {
     throw new Error(`Week ${parsed.weekKey} has no complete ${language} presentation`);
   }
+  const localized = (value) => {
+    if (!value) return null;
+    if (typeof value === "string") return value;
+    return value[language] || value.en || value.fr || null;
+  };
   return {
     courseId: manifestCourse,
     weekNumber: parsed.weekNumber,
@@ -133,7 +138,10 @@ function resolveCourseCoordinate(manifest, coordinate, requestedLanguage) {
     title: typeof week.title === "object"
       ? (week.title[language] || week.title.en || week.title.fr)
       : (week.title || `Week ${parsed.weekKey}`),
+    objective: localized(week.objective),
     presentation,
+    lab: localized(week.lab),
+    quiz: localized(week.quiz),
     demo: week.demo || null,
   };
 }

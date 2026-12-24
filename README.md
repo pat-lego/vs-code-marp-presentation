@@ -8,6 +8,7 @@ This VS Code extension provides a reusable presenter workflow for database and t
 - the instructor notes are HTML comments, so they do not appear in the student PDF.
 - a course manifest lets the instructor open a unit with a coordinate such as `INF1099:week-03:fr`;
 - the instructor view explains the configured demo and can run its safe, argument-based steps.
+- a Course Presenter icon appears in the VS Code Activity Bar and renders the current week's resources.
 
 The extension does not generate PDFs. Generate the student PDF with Marp first, then select that PDF and the matching instructor Markdown file when the command opens the file pickers.
 
@@ -41,7 +42,9 @@ Add a `course.json` file at the root of a course repository. The manifest separa
 
 The extension supports `course:week`, `course:week-03`, and an optional language suffix such as `INF1099:week-03:fr`. It resolves the PDF, instructor deck and demo plan from the manifest, validates that paths remain inside the course root, shows the exact run steps, and runs commands without a shell. Python resolves to `python3` on macOS/Linux and `py -3` on Windows. A unit may set `"demo": null` when it has no live demonstration.
 
-Run `Marp Presentation: Present Course Coordinate`, select the course manifest, enter the coordinate, and choose the student language when it is not included in the coordinate. The instructor notes view then provides `Start demo`, slide controls, and a visible demo log.
+Open the Course Presenter icon in the Activity Bar, choose `Set course root`, select the cloned `courses` folder, and enter `INF1099:week-03:fr`. The sidebar shows the weekly objective and whether Presentation, Lab, Quiz and Demo are available. The Presentation button opens the synchronized PDF and English notes views. The Demo button starts the configured demo and shows its output.
+
+The same flow is available from `Marp Presentation: Present Course Coordinate` in the Command Palette.
 
 The current INF1099 course manifest is at `course.json` in the course repository.
 

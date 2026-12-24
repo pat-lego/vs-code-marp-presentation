@@ -81,10 +81,13 @@ test("resolveCourseCoordinate maps a generic manifest unit", () => {
     units: {
       "week-03": {
         title: { en: "Users", fr: "Utilisateurs" },
+        objective: { en: "Explain users", fr: "Expliquer les utilisateurs" },
         presentation: {
           en: { studentPdf: "en.pdf", instructorMarkdown: "en.md" },
           fr: { studentPdf: "fr.pdf", instructorMarkdown: "fr.md" },
         },
+        lab: { en: "en/lab.md", fr: "fr/lab.md" },
+        quiz: null,
         demo: null,
       },
     },
@@ -93,6 +96,8 @@ test("resolveCourseCoordinate maps a generic manifest unit", () => {
   assert.equal(result.title, "Utilisateurs");
   assert.equal(result.presentation.pdf, "fr.pdf");
   assert.equal(result.presentation.instructor, "fr.md");
+  assert.equal(result.objective, "Expliquer les utilisateurs");
+  assert.equal(result.lab, "fr/lab.md");
 });
 
 test("resolveManifestPath rejects paths outside the manifest root", () => {

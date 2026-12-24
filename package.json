@@ -13,7 +13,9 @@
   ],
   "activationEvents": [
     "onCommand:marpPresentation.openPresenter",
-    "onCommand:marpPresentation.openCourse"
+    "onCommand:marpPresentation.openCourse",
+    "onCommand:marpPresentation.setCourseRoot",
+    "onView:marpCourse.navigator"
   ],
   "main": "./src/extension.js",
   "contributes": {
@@ -25,8 +27,30 @@
       {
         "command": "marpPresentation.openCourse",
         "title": "Marp Presentation: Present Course Coordinate"
+      },
+      {
+        "command": "marpPresentation.setCourseRoot",
+        "title": "Marp Presentation: Set Course Root"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "marpCourse",
+          "title": "Course Presenter",
+          "icon": "./media/course-presenter.svg"
+        }
+      ]
+    },
+    "views": {
+      "marpCourse": [
+        {
+          "type": "webview",
+          "id": "marpCourse.navigator",
+          "name": "Course Presenter"
+        }
+      ]
+    }
   },
   "scripts": {
     "test": "node --test",

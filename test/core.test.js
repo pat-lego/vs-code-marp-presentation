@@ -4,10 +4,16 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
   buildPresentationModel,
+  buildDemoInstructions,
   clampSlideIndex,
   escapeHtml,
   extractNotesBySlide,
   extractSpeakerNotes,
+  parseCourseCoordinate,
+  resolveCommand,
+  resolveCourseCoordinate,
+  resolveDemoSteps,
+  resolveManifestPath,
   splitMarpSlides,
 } = require("../src/core");
 
@@ -36,6 +42,10 @@ test("buildPresentationModel combines student slides and instructor notes", () =
   assert.deepEqual(model.notes, ["First note", "Second note"]);
 });
 
+test("buildPresentationModel rejects mismatched slide counts", () => {
+  assert.throws(() => buildPresentationModel(deck, instructorDeck + "\n\n---\n# Extra"), /slide counts differ/);
+});
+
 test("clampSlideIndex keeps values in range", () => {
   assert.equal(clampSlideIndex(-2, 3), 0);
   assert.equal(clampSlideIndex(1, 3), 1);
@@ -49,4 +59,73 @@ test("clampSlideIndex rejects invalid inputs", () => {
 
 test("escapeHtml protects HTML-sensitive characters", () => {
   assert.equal(escapeHtml(`<x a=\"b\">&'`), "&lt;x a=&quot;b&quot;&gt;&amp;&#39;");
+});
+
+test("parseCourseCoordinate accepts a week and optional language", () => {
+  assert.deepEqual(parseCourseCoordinate("INF1099:week-03:fr"), {
+    courseId: "INF1099",
+    weekNumber: 3,
+    weekKey: "03",
+    language: "fr",
+  });
+});
+
+test("parseCourseCoordinate rejects malformed coordinates", () => {
+  assert.throws(() => parseCourseCoordinate("INF1099"), /course:week/);
+  assert.throws(() => parseCourseCoordinate("INF1099:week-03:es"), /Language/);
+});
+
+test("resolveCourseCoordinate maps a generic manifest unit", () => {
+  const manifest = {
+    course: { id: "INF1099" },
+    units: {
+      "week-03": {
+        title: { en: "Users", fr: "Utilisateurs" },
+        presentation: {
+          en: { studentPdf: "en.pdf", instructorMarkdown: "en.md" },
+          fr: { studentPdf: "fr.pdf", instructorMarkdown: "fr.md" },
+        },
+        demo: null,
+      },
+    },
+  };
+  const result = resolveCourseCoordinate(manifest, "INF1099:week-03:fr");
+  assert.equal(result.title, "Utilisateurs");
+  assert.equal(result.presentation.pdf, "fr.pdf");
+  assert.equal(result.presentation.instructor, "fr.md");
+});
+
+test("resolveManifestPath rejects paths outside the manifest root", () => {
+  assert.throws(() => resolveManifestPath("/courses/INF1099", "../secrets.txt"), /escapes/);
+});
+
+test("resolveCommand normalizes portable Python runtimes", () => {
+  assert.deepEqual(resolveCommand({ runtime: "python", script: "tooling/bootstrap.py" }, "win32"), {
+    program: "py",
+    args: ["-3", "tooling/bootstrap.py"],
+  });
+  assert.deepEqual(resolveCommand({ runtime: "python", script: "tooling/bootstrap.py" }, "darwin"), {
+    program: "python3",
+    args: ["tooling/bootstrap.py"],
+  });
+});
+
+test("resolveDemoSteps expands bootstrap and showcase steps", () => {
+  const steps = resolveDemoSteps({
+    bootstrap: { runtime: "python", script: "bootstrap.py" },
+    showcase: { runtime: "python", script: "demo.py" },
+  }, "darwin");
+  assert.equal(steps.length, 2);
+  assert.equal(steps[0].label, "Bootstrap demo");
+  assert.equal(steps[1].label, "Run showcase");
+});
+
+test("buildDemoInstructions explains a demo to the instructor", () => {
+  const lines = buildDemoInstructions({
+    description: "Start the database stack.",
+    requirements: ["Docker Desktop"],
+    steps: [{ label: "Bootstrap", command: { runtime: "python", script: "bootstrap.py" } }],
+  }, "darwin");
+  assert.match(lines.join("\n"), /Docker Desktop/);
+  assert.match(lines.join("\n"), /python3 bootstrap.py/);
 });

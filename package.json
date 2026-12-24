@@ -12,7 +12,8 @@
     "Other"
   ],
   "activationEvents": [
-    "onCommand:marpPresentation.openPresenter"
+    "onCommand:marpPresentation.openPresenter",
+    "onCommand:marpPresentation.openCourse"
   ],
   "main": "./src/extension.js",
   "contributes": {
@@ -20,6 +21,10 @@
       {
         "command": "marpPresentation.openPresenter",
         "title": "Marp Presentation: Open Presenter"
+      },
+      {
+        "command": "marpPresentation.openCourse",
+        "title": "Marp Presentation: Present Course Coordinate"
       }
     ]
   },

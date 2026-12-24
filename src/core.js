@@ -1,5 +1,7 @@
 "use strict";
 
+const path = require("node:path");
+
 const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 const SLIDE_SEPARATOR = /\r?\n---\r?\n/;
 const SPEAKER_NOTES = /<!--\s*Speaker notes \(English only\):\s*([\s\S]*?)\s*-->/gi;
@@ -35,8 +37,11 @@ function extractNotesBySlide(instructorMarkdown) {
 function buildPresentationModel(studentMarkdown, instructorMarkdown) {
   const student = splitMarpSlides(studentMarkdown);
   const notes = extractNotesBySlide(instructorMarkdown);
+  if (student.slides.length !== notes.length) {
+    throw new Error(`Student and instructor slide counts differ: ${student.slides.length} vs ${notes.length}`);
+  }
   return {
-    slideCount: Math.max(student.slides.length, notes.length),
+    slideCount: student.slides.length,
     notes,
     hasStudentSlides: student.slides.length > 0,
   };
@@ -63,6 +68,151 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
+/** Parse coordinates such as INF1099:week-01 or INF1099:week-01:fr. */
+function parseCourseCoordinate(coordinate) {
+  if (typeof coordinate !== "string" || !coordinate.trim()) {
+    throw new TypeError("Course coordinate must be a non-empty string");
+  }
+  const parts = coordinate.trim().split(":");
+  if (parts.length < 2 || parts.length > 3 || !parts[0]) {
+    throw new Error("Use course:week or course:week:language, for example INF1099:week-01:fr");
+  }
+  const weekMatch = parts[1].match(/^(?:week|semaine)?[-_ ]?(\d{1,2})$/i);
+  if (!weekMatch) {
+    throw new Error("The week must look like week-01 or 01");
+  }
+  const language = parts[2] ? parts[2].toLowerCase() : undefined;
+  if (language && !["en", "fr"].includes(language)) {
+    throw new Error("Language must be en or fr");
+  }
+  const weekNumber = Number(weekMatch[1]);
+  if (weekNumber < 1 || weekNumber > 99) {
+    throw new RangeError("Week must be between 1 and 99");
+  }
+  return { courseId: parts[0], weekNumber, weekKey: String(weekNumber).padStart(2, "0"), language };
+}
+
+/** Resolve a coordinate against a generic course.json manifest. */
+function resolveCourseCoordinate(manifest, coordinate, requestedLanguage) {
+  if (!manifest || typeof manifest !== "object") {
+    throw new TypeError("Course manifest must be an object");
+  }
+  const parsed = parseCourseCoordinate(coordinate);
+  const manifestCourse = typeof manifest.course === "object"
+    ? manifest.course.id
+    : (manifest.course || manifest.courseId || manifest.id);
+  if (!manifestCourse || String(manifestCourse).toLowerCase() !== parsed.courseId.toLowerCase()) {
+    throw new Error(`Course ${parsed.courseId} is not defined by this manifest`);
+  }
+  const language = (parsed.language || requestedLanguage || manifest.defaultLanguage || "en").toLowerCase();
+  if (!["en", "fr"].includes(language)) {
+    throw new Error("Language must be en or fr");
+  }
+  const units = manifest.units || manifest.weeks || {};
+  const week = units[`week-${parsed.weekKey}`]
+    || units[parsed.weekKey]
+    || units[String(parsed.weekNumber)]
+    || units[`week_${parsed.weekKey}`];
+  if (!week) {
+    throw new Error(`Week ${parsed.weekKey} is not defined by this manifest`);
+  }
+  const sourcePresentation = (week.presentation || {})[language];
+  const presentation = sourcePresentation && {
+    pdf: sourcePresentation.pdf || sourcePresentation.studentPdf,
+    studentMarkdown: sourcePresentation.studentMarkdown,
+    instructor: sourcePresentation.instructor || sourcePresentation.instructorMarkdown,
+  };
+  if (!presentation || !presentation.pdf || !presentation.instructor) {
+    throw new Error(`Week ${parsed.weekKey} has no complete ${language} presentation`);
+  }
+  return {
+    courseId: manifestCourse,
+    weekNumber: parsed.weekNumber,
+    weekKey: parsed.weekKey,
+    language,
+    title: typeof week.title === "object"
+      ? (week.title[language] || week.title.en || week.title.fr)
+      : (week.title || `Week ${parsed.weekKey}`),
+    presentation,
+    demo: week.demo || null,
+  };
+}
+
+/** Resolve a relative manifest path without allowing path traversal. */
+function resolveManifestPath(manifestRoot, relativePath) {
+  if (typeof manifestRoot !== "string" || typeof relativePath !== "string") {
+    throw new TypeError("Manifest root and relative path must be strings");
+  }
+  const root = path.resolve(manifestRoot);
+  const resolved = path.resolve(root, relativePath);
+  if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) {
+    throw new Error(`Manifest path escapes the course root: ${relativePath}`);
+  }
+  return resolved;
+}
+
+/** Select a platform-specific command from a manifest command definition. */
+function resolveCommand(command, platform = process.platform) {
+  if (!command) return null;
+  if (command.runtime) {
+    const script = command.script;
+    const args = Array.isArray(command.arguments) ? command.arguments : [];
+    if (command.runtime === "python") {
+      return platform === "win32"
+        ? { program: "py", args: ["-3", script, ...args] }
+        : { program: "python3", args: [script, ...args] };
+    }
+    if (command.runtime === "node") {
+      return { program: process.execPath, args: [script, ...args] };
+    }
+    if (command.runtime === "docker-compose") {
+      return { program: "docker", args: ["compose", ...(Array.isArray(command.arguments) ? command.arguments : [])] };
+    }
+    throw new Error(`Unsupported demo runtime: ${command.runtime}`);
+  }
+  const selected = command[platform] || command.default || command;
+  if (Array.isArray(selected)) {
+    if (!selected.length) throw new Error("A demo command cannot be empty");
+    return { program: selected[0], args: selected.slice(1) };
+  }
+  if (selected && typeof selected === "object" && selected.program) {
+    return { program: selected.program, args: Array.isArray(selected.args) ? selected.args : [] };
+  }
+  throw new Error("A demo command must define a program and optional args");
+}
+
+/** Resolve the ordered, portable demo steps shown and executed by the extension. */
+function resolveDemoSteps(demo, platform = process.platform) {
+  if (!demo) return [];
+  const commands = Array.isArray(demo.steps) ? [...demo.steps] : [];
+  if (!commands.length) {
+    if (demo.bootstrap) {
+      commands.push({ label: "Bootstrap demo", command: demo.bootstrap });
+    }
+    if (demo.showcase) {
+      commands.push({ label: "Run showcase", command: demo.showcase });
+    }
+  }
+  return commands.map((step, index) => ({
+    label: step.label || `Demo step ${index + 1}`,
+    ...resolveCommand(step.command || step, platform),
+  }));
+}
+
+/** Build plain-text instructions for the instructor notes view. */
+function buildDemoInstructions(demo, platform = process.platform) {
+  if (!demo) return ["No live demo is configured for this week."];
+  const lines = [];
+  if (demo.description) lines.push(demo.description);
+  if (Array.isArray(demo.requirements) && demo.requirements.length) {
+    lines.push(`Requirements: ${demo.requirements.join(", ")}`);
+  }
+  for (const step of resolveDemoSteps(demo, platform)) {
+    lines.push(`${step.label}: ${[step.program, ...step.args].join(" ")}`);
+  }
+  return lines;
+}
+
 module.exports = {
   splitMarpSlides,
   extractSpeakerNotes,
@@ -70,4 +220,10 @@ module.exports = {
   buildPresentationModel,
   clampSlideIndex,
   escapeHtml,
+  parseCourseCoordinate,
+  resolveCourseCoordinate,
+  resolveManifestPath,
+  resolveCommand,
+  resolveDemoSteps,
+  buildDemoInstructions,
 };

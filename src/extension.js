@@ -5,12 +5,11 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const vscode = require("vscode");
 const {
-  buildDemoInstructions,
   clampSlideIndex,
   escapeHtml,
   extractNotesBySlide,
   resolveCourseCoordinate,
-  resolveDemoSteps,
+  resolveDemoPlan,
   resolveManifestPath,
 } = require("./core");
 
@@ -68,10 +67,23 @@ function notesHtml(webview, notesForSlides, context) {
     h2 { font-size: .88rem; letter-spacing: .04em; margin: 0 0 .5rem; text-transform: uppercase; }
     .subtle { color: var(--vscode-descriptionForeground); }
     #metadata { margin: 0 0 1.4rem; color: var(--vscode-descriptionForeground); }
-    #demo, #note-card { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; background: var(--vscode-sideBar-background); }
+    #demo, #note-card, #checkpoint { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; background: var(--vscode-sideBar-background); }
     #demo { border-left: 3px solid var(--vscode-charts-green); }
+    #checkpoint { border-left: 3px solid var(--vscode-textLink-foreground); }
+    #checkpoint.upcoming { border-left-color: var(--vscode-charts-yellow); }
+    #checkpoint.checkpoint { border-left-color: var(--vscode-charts-green); }
+    #checkpoint.passed { border-left-color: var(--vscode-descriptionForeground); }
+    #checkpoint-label { font-weight: 800; }
+    #checkpoint-detail, #demo-description, #demo-requirements { color: var(--vscode-descriptionForeground); }
+    #demo-meta { color: var(--vscode-descriptionForeground); font-size: .82rem; margin-top: .35rem; }
     #demo-lines { white-space: pre-wrap; color: var(--vscode-descriptionForeground); font-size: .88rem; }
     #demo-output { white-space: pre-wrap; overflow: auto; max-height: 14rem; font: .78rem ui-monospace, SFMono-Regular, monospace; background: var(--vscode-terminal-background); color: var(--vscode-terminal-foreground); border-radius: 5px; padding: .75rem; margin: .8rem 0 0; }
+    #diagram { white-space: pre-wrap; overflow: auto; font: .76rem ui-monospace, SFMono-Regular, monospace; background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); border-radius: 5px; padding: .75rem; }
+    #diagram-visual { display: grid; gap: .45rem; margin-top: .7rem; }
+    .diagram-row { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+    .diagram-node { border: 1px solid var(--vscode-textLink-foreground); border-radius: 6px; padding: .35rem .55rem; background: var(--vscode-editor-background); font-size: .82rem; }
+    .diagram-arrow { color: var(--vscode-descriptionForeground); font-weight: 800; }
+    #talk-track { white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
     .slide-header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: .5rem; }
     #progress { color: var(--vscode-descriptionForeground); font-size: .82rem; font-weight: 600; }
     #demo-status { color: var(--vscode-charts-green); font-size: .78rem; font-weight: 600; }
@@ -84,6 +96,10 @@ function notesHtml(webview, notesForSlides, context) {
     button.secondary { color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground); }
     button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
     button:disabled { opacity: .6; cursor: default; }
+    .phase-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .5rem; margin-top: .8rem; }
+    .phase-actions button { width: 100%; }
+    details { margin-top: .85rem; }
+    summary { cursor: pointer; color: var(--vscode-textLink-foreground); font-weight: 700; }
     .hint { color: var(--vscode-descriptionForeground); font-size: .82rem; margin-top: 1rem; }
   </style>
 </head>
@@ -92,10 +108,27 @@ function notesHtml(webview, notesForSlides, context) {
   <div class="eyebrow">Course Presenter</div>
   <h1>Instructor notes</h1>
   <div id="metadata" class="subtle"></div>
+  <section id="checkpoint" hidden>
+    <div id="checkpoint-label"></div>
+    <div id="checkpoint-detail"></div>
+  </section>
   <div id="demo">
-    <h2>Demo setup</h2>
-    <div id="demo-lines"></div>
-    <div class="controls"><button id="run-demo">Start demo</button><span id="demo-status" class="subtle"></span></div>
+    <h2>Demo checkpoint</h2>
+    <div id="demo-title"></div>
+    <div id="demo-description"></div>
+    <div id="demo-requirements"></div>
+    <div id="demo-meta"></div>
+    <div class="phase-actions">
+      <button data-phase="preflight">Preflight</button>
+      <button data-phase="prepare">Prepare environment</button>
+      <button data-phase="run">Run demo</button>
+      <button data-phase="verify">Verify demo</button>
+      <button data-phase="cleanup" class="secondary">Clean up</button>
+    </div>
+    <span id="demo-status" class="subtle"></span>
+    <div id="diagram-visual"></div>
+    <details><summary>Mermaid source</summary><pre id="diagram"></pre></details>
+    <details><summary>Talk track while services start</summary><div id="talk-track"></div></details>
     <pre id="demo-output" hidden></pre>
   </div>
   <div class="slide-header"><span id="progress"></span><span id="demo-status-inline" class="subtle"></span></div>
@@ -113,30 +146,99 @@ function notesHtml(webview, notesForSlides, context) {
     const vscode = acquireVsCodeApi();
     let index = 0;
     const metadata = document.getElementById('metadata');
+    const checkpoint = document.getElementById('checkpoint');
+    const checkpointLabel = document.getElementById('checkpoint-label');
+    const checkpointDetail = document.getElementById('checkpoint-detail');
     const demo = document.getElementById('demo');
-    const demoLines = document.getElementById('demo-lines');
+    const demoPlan = context.demoPlan;
+    const demoTitle = document.getElementById('demo-title');
+    const demoDescription = document.getElementById('demo-description');
+    const demoRequirements = document.getElementById('demo-requirements');
+    const demoMeta = document.getElementById('demo-meta');
+    const diagram = document.getElementById('diagram');
+    const diagramVisual = document.getElementById('diagram-visual');
+    const talkTrack = document.getElementById('talk-track');
     const demoOutput = document.getElementById('demo-output');
-    const runDemoButton = document.getElementById('run-demo');
     const demoStatus = document.getElementById('demo-status');
     const progress = document.getElementById('progress');
     const progressFill = document.getElementById('progress-fill');
     const note = document.getElementById('note');
     metadata.textContent = context.header || 'Direct presentation';
-    demoLines.textContent = (context.demoLines || []).join('\\n');
-    if (!context.hasDemo) demo.remove();
+    function renderMermaidFlow(source) {
+      const nodes = new Map();
+      const edges = [];
+      for (const line of String(source || '').split('\\n')) {
+        const definition = line.match(/^\\s*([A-Za-z0-9_]+)\\s*(?:\\[\\((.*?)\\)\\]|\\[(.*?)\\])/);
+        if (definition) nodes.set(definition[1], definition[2] || definition[3] || definition[1]);
+        const edge = line.match(/^\\s*([A-Za-z0-9_]+)\\s*-->\\s*([A-Za-z0-9_]+)/);
+        if (edge) edges.push([edge[1], edge[2]]);
+      }
+      if (!edges.length) {
+        diagramVisual.textContent = 'Open Mermaid source below to inspect this diagram.';
+        return;
+      }
+      for (const [from, to] of edges) {
+        const row = document.createElement('div');
+        row.className = 'diagram-row';
+        for (const [key, label] of [[from, nodes.get(from) || from], [to, nodes.get(to) || to]]) {
+          const node = document.createElement('span');
+          node.className = 'diagram-node';
+          node.textContent = label;
+          row.appendChild(node);
+          if (key === from) {
+            const arrow = document.createElement('span');
+            arrow.className = 'diagram-arrow';
+            arrow.textContent = '→';
+            row.appendChild(arrow);
+          }
+        }
+        diagramVisual.appendChild(row);
+      }
+    }
+    if (!demoPlan) {
+      demo.remove();
+    } else {
+      demoTitle.textContent = demoPlan.title || 'Classroom demo';
+      demoDescription.textContent = demoPlan.description || '';
+      demoRequirements.textContent = demoPlan.requirements && demoPlan.requirements.length
+        ? 'Required: ' + demoPlan.requirements.join(', ')
+        : 'Required services are defined by the demo preflight.';
+      const duration = demoPlan.durationMinutes ? demoPlan.durationMinutes + ' minute' + (demoPlan.durationMinutes === 1 ? '' : 's') : '';
+      const ownership = demoPlan.managedProject ? 'Managed project: ' + demoPlan.managedProject : '';
+      demoMeta.textContent = [duration, ownership].filter(Boolean).join(' · ');
+      diagram.textContent = demoPlan.diagramSource || 'No Mermaid diagram has been configured.';
+      renderMermaidFlow(demoPlan.diagramSource || '');
+      talkTrack.textContent = (demoPlan.talkTrack || []).join('\\n');
+      for (const button of document.querySelectorAll('[data-phase]')) {
+        button.addEventListener('click', () => {
+          button.disabled = true;
+          vscode.postMessage({ type: 'runDemoPhase', phase: button.dataset.phase });
+        });
+      }
+    }
+    function renderCheckpoint(slideNumber) {
+      if (!demoPlan || !demoPlan.triggerSlide) {
+        checkpoint.hidden = true;
+        return;
+      }
+      checkpoint.hidden = false;
+      const distance = demoPlan.triggerSlide - slideNumber;
+      checkpoint.className = distance > 0 ? 'upcoming' : (distance === 0 ? 'checkpoint' : 'passed');
+      checkpointLabel.textContent = distance > 0
+        ? 'Demo in ' + distance + ' slide' + (distance === 1 ? '' : 's')
+        : (distance === 0 ? 'Demo checkpoint — pause here' : 'Demo checkpoint passed');
+      checkpointDetail.textContent = demoPlan.title || 'Classroom demo';
+    }
     function render(nextIndex) {
       index = Math.max(0, Math.min(nextIndex, notes.length - 1));
       progress.textContent = 'Slide ' + (index + 1) + ' of ' + notes.length;
       progressFill.style.width = (((index + 1) / notes.length) * 100) + '%';
       note.textContent = notes[index] || 'No speaker note was found for this slide.';
+      renderCheckpoint(index + 1);
       vscode.postMessage({ type: 'setIndex', index });
     }
     document.getElementById('previous').addEventListener('click', () => render(index - 1));
     document.getElementById('next').addEventListener('click', () => render(index + 1));
-    runDemoButton.addEventListener('click', () => {
-      runDemoButton.disabled = true;
-      vscode.postMessage({ type: 'runDemo' });
-    });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowLeft') render(index - 1);
       if (event.key === 'ArrowRight' || event.key === ' ') render(index + 1);
@@ -149,9 +251,10 @@ function notesHtml(webview, notesForSlides, context) {
         demoOutput.textContent += event.data.text;
       }
       if (event.data.type === 'demoStatus') {
-        runDemoButton.textContent = event.data.label;
-        runDemoButton.disabled = event.data.running;
-        demoStatus.textContent = event.data.running ? 'Running' : event.data.label;
+        for (const button of document.querySelectorAll('[data-phase]')) {
+          button.disabled = Boolean(event.data.running);
+        }
+        demoStatus.textContent = event.data.label;
       }
     });
     render(0);
@@ -234,12 +337,15 @@ function sidebarHtml(webview) {
 </head>
 <body>
   <div class="brand"><div class="brand-mark">C</div><h1>Course Presenter</h1></div>
-  <p class="muted">Resolve a course coordinate into the presentation, resources and demo for today’s class.</p>
+  <p class="muted">Choose the week, review the run-of-show, and start the class from one place.</p>
   <h2>Course root</h2>
   <button id="set-root" class="secondary">Choose cloned courses folder</button>
   <div id="manifest" class="muted path"></div>
-  <div class="field"><label for="coordinate">Course coordinate</label><input id="coordinate" placeholder="INF1099:week-03:fr" aria-label="Course coordinate"></div>
-  <div class="actions"><button id="load">Load weekly plan</button></div>
+  <div id="course-title" class="week-title"></div>
+  <div class="field"><label for="week">Class week</label><select id="week" aria-label="Class week"><option value="">Choose a week</option></select></div>
+  <div class="field"><label for="language">Presentation language</label><select id="language" aria-label="Presentation language"><option value="en">English</option><option value="fr">Français</option></select></div>
+  <div class="actions"><button id="load">Start class</button></div>
+  <div id="week-summary" class="muted"></div>
   <div id="card" class="card" hidden>
     <div id="header" class="week-title"></div>
     <p id="objective" class="objective"></p>
@@ -251,14 +357,18 @@ function sidebarHtml(webview) {
   <div id="status" class="status" hidden></div>
   <script nonce="${token}">
     const vscode = acquireVsCodeApi();
-    const coordinate = document.getElementById('coordinate');
+    const week = document.getElementById('week');
+    const language = document.getElementById('language');
+    const courseTitle = document.getElementById('course-title');
+    const weekSummary = document.getElementById('week-summary');
     const card = document.getElementById('card');
     const status = document.getElementById('status');
     const manifest = document.getElementById('manifest');
     const rows = { lab: document.getElementById('lab-row'), quiz: document.getElementById('quiz-row'), demo: document.getElementById('demo-row') };
     document.getElementById('set-root').addEventListener('click', () => vscode.postMessage({ type: 'setRoot' }));
-    document.getElementById('load').addEventListener('click', () => vscode.postMessage({ type: 'load', coordinate: coordinate.value }));
-    coordinate.addEventListener('keydown', (event) => { if (event.key === 'Enter') vscode.postMessage({ type: 'load', coordinate: coordinate.value }); });
+    document.getElementById('load').addEventListener('click', () => {
+      if (week.value) vscode.postMessage({ type: 'loadWeek', week: week.value, language: language.value });
+    });
     document.getElementById('present').addEventListener('click', () => vscode.postMessage({ type: 'present' }));
     document.getElementById('lab').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'lab' }));
     document.getElementById('quiz').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'quiz' }));
@@ -267,8 +377,25 @@ function sidebarHtml(webview) {
       const data = event.data || {};
       if (data.type !== 'state') return;
       manifest.textContent = data.manifest || 'No course root selected';
+      courseTitle.textContent = data.courseTitle || '';
+      if (Array.isArray(data.weeks)) {
+        const selected = week.value;
+        week.innerHTML = '<option value="">Choose a week</option>';
+        for (const item of data.weeks) {
+          const option = document.createElement('option');
+          option.value = item.weekKey;
+          option.textContent = item.label;
+          week.appendChild(option);
+        }
+        week.value = selected || '';
+      }
       status.textContent = data.status || '';
       status.hidden = !data.status;
+      if (data.resolved) {
+        week.value = data.resolved.weekKey;
+        language.value = data.resolved.language;
+        weekSummary.textContent = data.resolved.objective || '';
+      }
       if (!data.resolved) { card.hidden = true; return; }
       card.hidden = false;
       document.getElementById('header').textContent = data.resolved.header;
@@ -300,9 +427,41 @@ class CourseNavigatorProvider {
     this.sendState();
   }
 
+  readManifest() {
+    if (!this.manifestPath || !fs.existsSync(this.manifestPath)) return undefined;
+    try {
+      return JSON.parse(fs.readFileSync(this.manifestPath, "utf8"));
+    } catch {
+      return undefined;
+    }
+  }
+
   sendState(status = "") {
+    const manifest = this.readManifest();
+    const course = manifest && (typeof manifest.course === "object" ? manifest.course : { id: manifest.course, title: manifest.course });
+    const localized = (value, language) => {
+      if (!value) return "";
+      if (typeof value === "string") return value;
+      return value[language] || value.en || value.fr || "";
+    };
+    const weeks = manifest && Object.entries(manifest.units || manifest.weeks || {}).map(([key, unit]) => {
+      const match = String(key).match(/(\d{1,2})$/);
+      const weekKey = match ? match[1].padStart(2, "0") : key;
+      const title = localized(unit.title, manifest.defaultLanguage || "en") || `Week ${weekKey}`;
+      return {
+        weekKey,
+        label: `Week ${weekKey} · ${title}`,
+        title,
+        objective: localized(unit.objective, manifest.defaultLanguage || "en"),
+        hasLab: Boolean(unit.lab),
+        hasQuiz: Boolean(unit.quiz),
+        hasDemo: Boolean(unit.demo),
+      };
+    }).sort((left, right) => left.weekKey.localeCompare(right.weekKey, undefined, { numeric: true }));
     const resolved = this.current && {
       header: `${this.current.resolved.courseId} · Week ${this.current.resolved.weekKey} · ${this.current.resolved.language.toUpperCase()} · ${this.current.resolved.title}`,
+      weekKey: this.current.resolved.weekKey,
+      language: this.current.resolved.language,
       objective: this.current.resolved.objective,
       presentation: true,
       lab: Boolean(this.current.resolved.lab),
@@ -312,6 +471,8 @@ class CourseNavigatorProvider {
     this.view?.webview.postMessage({
       type: "state",
       manifest: this.manifestPath ? path.dirname(this.manifestPath) : "No course root selected",
+      courseTitle: course ? (course.title || course.id) : "",
+      weeks: weeks || [],
       resolved,
       status,
     });
@@ -368,6 +529,17 @@ class CourseNavigatorProvider {
     }
   }
 
+  async loadWeek(weekKey, language) {
+    const manifestPath = await this.getManifestPath();
+    const manifest = this.readManifest();
+    const course = manifest && (typeof manifest.course === "object" ? manifest.course.id : manifest.course);
+    if (!manifestPath || !course) {
+      this.sendState("Choose a course root first.");
+      return;
+    }
+    return this.loadCoordinate(`${course}:week-${weekKey}:${language || manifest.defaultLanguage || "en"}`);
+  }
+
   presentCurrent(startDemo = false) {
     if (!this.current) return;
     openLinkedPresenter({
@@ -377,7 +549,7 @@ class CourseNavigatorProvider {
       resolved: this.current.resolved,
       manifestRoot: this.current.manifestRoot,
     });
-    if (startDemo) runDemo();
+    if (startDemo) runDemoPhase("prepare");
   }
 
   async openResource(resource) {
@@ -395,53 +567,106 @@ class CourseNavigatorProvider {
     if (!message) return;
     if (message.type === "setRoot") return this.chooseCourseRoot();
     if (message.type === "load") return this.loadCoordinate(message.coordinate);
+    if (message.type === "loadWeek") return this.loadWeek(message.week, message.language);
     if (message.type === "present") return this.presentCurrent(false);
     if (message.type === "demo") return this.presentCurrent(true);
     if (message.type === "openResource") return this.openResource(message.resource);
   }
 }
 
-function runCommand(step, cwd, outputChannel) {
+function terminalText(value) {
+  return String(value).replace(/\r?\n/g, "\r\n");
+}
+
+function ensureDemoTerminal() {
+  if (!session) return undefined;
+  if (session.demoTerminal) {
+    session.demoTerminal.terminal.show(true);
+    return session.demoTerminal;
+  }
+  const writer = new vscode.EventEmitter();
+  let activeChild;
+  const pty = {
+    onDidWrite: writer.event,
+    open: () => {},
+    close: () => {
+      if (activeChild) activeChild.kill();
+    },
+    handleInput: (data) => {
+      if (activeChild && activeChild.stdin && activeChild.stdin.writable) activeChild.stdin.write(data);
+    },
+  };
+  const terminal = vscode.window.createTerminal({
+    name: `Course demo: ${session.resolved.courseId} Week ${session.resolved.weekKey}`,
+    pty,
+  });
+  session.demoTerminal = {
+    terminal,
+    write: (value) => writer.fire(terminalText(value)),
+    setChild: (child) => { activeChild = child; },
+    clearChild: () => { activeChild = undefined; },
+  };
+  terminal.show(true);
+  return session.demoTerminal;
+}
+
+function formatCommand(step) {
+  return [step.program, ...step.args].map((value) => /\s/.test(value) ? JSON.stringify(value) : value).join(" ");
+}
+
+function runCommand(step, cwd, terminalState) {
   return new Promise((resolve, reject) => {
-    outputChannel.appendLine(`$ ${step.program} ${step.args.join(" ")}`);
-    sendDemoMessage({ type: "demoOutput", text: `\n$ ${step.program} ${step.args.join(" ")}\n` });
+    terminalState.write(`\n$ ${formatCommand(step)}\n`);
+    sendDemoMessage({ type: "demoOutput", text: `\n$ ${formatCommand(step)}\n` });
     const child = spawn(step.program, step.args, { cwd, shell: false, windowsHide: true });
+    terminalState.setChild(child);
     const forward = (chunk) => {
       const text = String(chunk);
-      outputChannel.append(text);
+      terminalState.write(text);
       sendDemoMessage({ type: "demoOutput", text });
     };
     child.stdout.on("data", forward);
     child.stderr.on("data", forward);
-    child.on("error", reject);
+    child.on("error", (error) => {
+      terminalState.write(`\nERROR: ${error.message}\n`);
+      reject(error);
+    });
     child.on("close", (code) => {
+      terminalState.clearChild();
       if (code === 0) resolve();
       else reject(new Error(`Demo step exited with code ${code}`));
     });
   });
 }
 
-async function runDemo() {
+async function runDemoPhase(phase) {
   if (!session || !session.resolved || session.demoRunning) return;
-  const steps = resolveDemoSteps(session.resolved.demo, process.platform);
+  if (!["preflight", "prepare", "run", "verify", "cleanup"].includes(phase)) return;
+  const plan = resolveDemoPlan(session.resolved.demo, process.platform);
+  const steps = plan ? plan.phases[phase] || [] : [];
   if (!steps.length) return;
   session.demoRunning = true;
-  const output = vscode.window.createOutputChannel(`Marp demo: ${session.resolved.courseId}:${session.resolved.weekKey}`);
-  output.show(true);
-  sendDemoMessage({ type: "demoStatus", running: true, label: "Demo running..." });
+  const terminalState = ensureDemoTerminal();
+  sendDemoMessage({ type: "demoStatus", running: true, label: `${phase} running in the VS Code terminal...` });
+  terminalState.write(`\n=== ${phase.toUpperCase()} · ${plan.title} ===\n`);
   try {
     for (const step of steps) {
-      await runCommand(step, session.manifestRoot, output);
+      await runCommand(step, session.manifestRoot, terminalState);
     }
-    sendDemoMessage({ type: "demoStatus", running: false, label: "Demo complete" });
+    terminalState.write(`\n=== ${phase.toUpperCase()} complete ===\n`);
+    sendDemoMessage({ type: "demoStatus", running: false, label: `${phase} complete` });
   } catch (error) {
-    output.appendLine(`\n${error.message}`);
-    sendDemoMessage({ type: "demoOutput", text: `\nERROR: ${error.message}\n` });
-    sendDemoMessage({ type: "demoStatus", running: false, label: "Demo failed — see output" });
-    vscode.window.showErrorMessage(`Demo failed: ${error.message}`);
+    terminalState.write(`\nFAILED: ${error.message}\n`);
+    sendDemoMessage({ type: "demoOutput", text: `\nFAILED: ${error.message}\n` });
+    sendDemoMessage({ type: "demoStatus", running: false, label: `${phase} failed — see terminal` });
+    vscode.window.showErrorMessage(`${phase} failed: ${error.message}. See the Course demo terminal.`);
   } finally {
     session.demoRunning = false;
   }
+}
+
+function runDemo() {
+  return runDemoPhase("run");
 }
 
 function closeSession() {
@@ -465,13 +690,24 @@ function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, manifes
     return;
   }
   closeSession();
-  const demoLines = resolved ? buildDemoInstructions(resolved.demo, process.platform) : ["Direct file mode: no course demo is configured."];
+  const demoPlan = resolved ? resolveDemoPlan(resolved.demo, process.platform) : null;
+  if (demoPlan && demoPlan.diagram && manifestRoot) {
+    try {
+      const diagramPath = resolveManifestPath(manifestRoot, demoPlan.diagram);
+      demoPlan.diagramSource = fs.existsSync(diagramPath)
+        ? fs.readFileSync(diagramPath, "utf8")
+        : `Mermaid diagram not found: ${demoPlan.diagram}`;
+    } catch (error) {
+      demoPlan.diagramSource = `Could not read Mermaid diagram: ${error.message}`;
+    }
+  }
   session = {
     notes,
     resolved,
     manifestRoot,
     currentIndex: 0,
     demoRunning: false,
+    demoTerminal: undefined,
   };
   const header = resolved
     ? `${resolved.courseId} · Week ${resolved.weekKey} · ${resolved.language.toUpperCase()} · ${resolved.title}`
@@ -491,12 +727,11 @@ function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, manifes
   session.presentationPanel.webview.html = presentationHtml(session.presentationPanel.webview, pdfPath);
   session.notesPanel.webview.html = notesHtml(session.notesPanel.webview, notes, {
     header,
-    hasDemo: Boolean(resolved && resolved.demo),
-    demoLines,
+    demoPlan,
   });
   session.notesPanel.webview.onDidReceiveMessage((message) => {
     if (message && message.type === "setIndex") updateViews(message.index);
-    if (message && message.type === "runDemo") runDemo();
+    if (message && message.type === "runDemoPhase") runDemoPhase(message.phase);
   });
   session.notesPanel.onDidDispose(() => closeSession());
   session.presentationPanel.onDidDispose(() => {

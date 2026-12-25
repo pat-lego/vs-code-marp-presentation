@@ -5,6 +5,7 @@ const path = require("node:path");
 const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 const SLIDE_SEPARATOR = /\r?\n---\r?\n/;
 const SPEAKER_NOTES = /<!--\s*Speaker notes \(English only\):\s*([\s\S]*?)\s*-->/gi;
+const DEMO_PHASES = ["preflight", "prepare", "run", "verify", "cleanup"];
 
 /** Split a Marp Markdown document into front matter and slide bodies. */
 function splitMarpSlides(markdown) {
@@ -219,17 +220,19 @@ function resolveCommand(command, platform = process.platform) {
   throw new Error("A demo command must define a program and optional args");
 }
 
-/** Resolve the ordered, portable demo steps shown and executed by the extension. */
-function resolveDemoSteps(demo, platform = process.platform) {
-  if (!demo) return [];
-  const commands = Array.isArray(demo.steps) ? [...demo.steps] : [];
-  if (!commands.length) {
-    if (demo.bootstrap) {
-      commands.push({ label: "Bootstrap demo", command: demo.bootstrap });
-    }
-    if (demo.showcase) {
-      commands.push({ label: "Run showcase", command: demo.showcase });
-    }
+/** Resolve one phase of a portable demo lifecycle. */
+function resolveDemoPhase(demo, phase, platform = process.platform) {
+  if (!demo || !DEMO_PHASES.includes(phase)) return [];
+  let commands = demo.phases && demo.phases[phase];
+  if (!Array.isArray(commands)) commands = commands ? [commands] : [];
+  if (!commands.length && phase === "prepare" && demo.bootstrap) {
+    commands = [{ label: "Bootstrap demo", command: demo.bootstrap }];
+  }
+  if (!commands.length && phase === "run" && demo.showcase) {
+    commands = [{ label: "Run showcase", command: demo.showcase }];
+  }
+  if (!commands.length && phase === "run" && Array.isArray(demo.steps)) {
+    commands = [...demo.steps];
   }
   return commands.map((step, index) => ({
     label: step.label || `Demo step ${index + 1}`,
@@ -237,16 +240,66 @@ function resolveDemoSteps(demo, platform = process.platform) {
   }));
 }
 
+/** Backwards-compatible alias for the runnable demo phase. */
+function resolveDemoSteps(demo, platform = process.platform) {
+  if (!demo) return [];
+  if (Array.isArray(demo.steps)) return resolveDemoPhase(demo, "run", platform);
+  const commands = [];
+  if (demo.bootstrap) commands.push({ label: "Bootstrap demo", command: demo.bootstrap });
+  if (demo.showcase) commands.push({ label: "Run showcase", command: demo.showcase });
+  return commands.map((step, index) => ({
+    label: step.label || `Demo step ${index + 1}`,
+    ...resolveCommand(step.command || step, platform),
+  }));
+}
+
+/** Resolve all lifecycle phases and instructor-facing demo metadata. */
+function resolveDemoPlan(demo, platform = process.platform) {
+  if (!demo) return null;
+  return {
+    id: demo.id || "course-demo",
+    title: demo.title || demo.description || "Classroom demo",
+    description: demo.description || "Run the prepared classroom demonstration.",
+    requirements: Array.isArray(demo.requirements) ? demo.requirements : [],
+    urls: Array.isArray(demo.urls) ? demo.urls : [],
+    diagram: typeof demo.diagram === "string" ? demo.diagram : null,
+    talkTrack: Array.isArray(demo.talkTrack) ? demo.talkTrack : [],
+    triggerSlide: Number.isInteger(demo.triggerSlide) ? demo.triggerSlide : null,
+    durationMinutes: Number.isInteger(demo.durationMinutes) ? demo.durationMinutes : null,
+    managedProject: demo.managedProject || null,
+    phases: Object.fromEntries(DEMO_PHASES.map((phase) => [phase, resolveDemoPhase(demo, phase, platform)])),
+  };
+}
+
+/** Describe the demo checkpoint relative to the current one-based slide number. */
+function getDemoCheckpoint(demo, slideNumber) {
+  const triggerSlide = demo && Number.isInteger(demo.triggerSlide) ? demo.triggerSlide : null;
+  if (!triggerSlide || !Number.isInteger(slideNumber) || slideNumber < 1) {
+    return { kind: "none", message: "" };
+  }
+  if (slideNumber < triggerSlide) {
+    const distance = triggerSlide - slideNumber;
+    return { kind: "upcoming", distance, message: `Demo in ${distance} slide${distance === 1 ? "" : "s"}` };
+  }
+  if (slideNumber === triggerSlide) {
+    return { kind: "checkpoint", distance: 0, message: "Demo checkpoint — pause here" };
+  }
+  return { kind: "passed", distance: slideNumber - triggerSlide, message: "Demo checkpoint passed" };
+}
+
 /** Build plain-text instructions for the instructor notes view. */
 function buildDemoInstructions(demo, platform = process.platform) {
   if (!demo) return ["No live demo is configured for this week."];
+  const plan = resolveDemoPlan(demo, platform);
   const lines = [];
-  if (demo.description) lines.push(demo.description);
-  if (Array.isArray(demo.requirements) && demo.requirements.length) {
-    lines.push(`Requirements: ${demo.requirements.join(", ")}`);
+  if (plan.description) lines.push(plan.description);
+  if (plan.requirements.length) {
+    lines.push(`Requirements: ${plan.requirements.join(", ")}`);
   }
-  for (const step of resolveDemoSteps(demo, platform)) {
-    lines.push(`${step.label}: ${[step.program, ...step.args].join(" ")}`);
+  for (const phase of DEMO_PHASES) {
+    for (const step of plan.phases[phase]) {
+      lines.push(`${phase.toUpperCase()} — ${step.label}: ${[step.program, ...step.args].join(" ")}`);
+    }
   }
   return lines;
 }
@@ -263,6 +316,9 @@ module.exports = {
   resolveCourseCoordinate,
   resolveManifestPath,
   resolveCommand,
+  resolveDemoPhase,
+  resolveDemoPlan,
   resolveDemoSteps,
+  getDemoCheckpoint,
   buildDemoInstructions,
 };

@@ -1,4 +1,4 @@
-# Marp Presentation with Instructor Notes
+# Course Presenter for VS Code
 
 This VS Code extension provides a reusable presenter workflow for database and technical courses:
 
@@ -6,11 +6,36 @@ This VS Code extension provides a reusable presenter workflow for database and t
 - the instructor view shows English-only speaker notes from a separate instructor Marp deck;
 - Previous, Next, the arrow keys and the space bar move both views to the same slide;
 - the instructor notes are HTML comments, so they do not appear in the student PDF.
-- a course manifest lets the instructor open a unit with a coordinate such as `INF1099:week-03:fr`;
-- the instructor view explains the configured demo and can run its safe, argument-based steps.
+- a course manifest lets the instructor select a week from a friendly course/week/language picker;
+- the instructor view explains the configured demo, warns before its checkpoint slide, and can run its safe, argument-based lifecycle;
 - a Course Presenter icon appears in the VS Code Activity Bar and renders the current week's resources.
 
 The extension does not generate PDFs. Generate the student PDF with Marp first, then select that PDF and the matching instructor Markdown file when the command opens the file pickers.
+
+## Normal instructor flow
+
+The coordinate syntax is a deep-link and automation interface, not the normal classroom UI. For a part-time instructor preparing a class:
+
+1. Clone the `courses` repository and open it in VS Code.
+2. Open the Course Presenter icon in the Activity Bar.
+3. Choose **Choose cloned courses folder** and select the repository root.
+4. Select the class week and presentation language, then choose **Start class**.
+5. Review the objective and resource card. It explicitly marks Presentation, Lab, Quiz and Demo as available or not applicable.
+6. Choose **Present**. The student PDF opens in one editor column and English instructor notes open in another.
+7. Advance with the buttons, arrow keys or space bar. The notes view stays synchronized with the student PDF and shows a `Demo in N slides` warning before a configured checkpoint.
+8. At the checkpoint, pause and use the demo controls. **Prepare environment** opens a visible integrated terminal and runs the managed setup while the notes view shows the Mermaid architecture and talk track.
+
+The demo controls are deliberately explicit:
+
+- **Preflight** checks Docker Desktop, the daemon, Compose configuration and required host ports.
+- **Prepare environment** recycles only the course's managed Compose project, starts services, waits for readiness, applies migrations and seeds synthetic data.
+- **Run demo** executes the short classroom example.
+- **Verify demo** checks that the services are still healthy.
+- **Clean up** stops only the managed project and preserves its named volumes.
+
+If Docker is not installed or the daemon is not running, the terminal and VS Code error message say what to fix. If a required port is occupied by an unrelated process, the setup stops before changing anything and names the conflicting port. The plugin never runs manifest commands through a shell and never stops arbitrary Docker containers.
+
+The notes view includes the demo description, requirements, a simple visual preview plus the original Mermaid source, and an English talk track for the time while containers start. The instructor remains in control of the explanation; the extension keeps the delivery sequence and demo state visible.
 
 ## Course-coordinate mode
 
@@ -41,15 +66,42 @@ Add a `course.json` file at the root of a course repository. The manifest separa
 }
 ```
 
-The extension supports `course:week`, `course:week-03`, and an optional language suffix such as `INF1099:week-03:fr`. It resolves the PDF, instructor deck and demo plan from the manifest, validates that paths remain inside the course root, shows the exact run steps, and runs commands without a shell. Python resolves to `python3` on macOS/Linux and `py -3` on Windows. A unit may set `"demo": null` when it has no live demonstration.
+The extension supports `course:week`, `course:week-03`, and an optional language suffix such as `INF1099:week-03:fr`. It resolves the PDF, instructor deck and demo plan from the manifest, validates that paths remain inside the course root, shows the exact run steps, and runs commands without a shell. Python resolves to `python3` on macOS/Linux and `py -3` on Windows. A unit may set `"demo": null` when it has no live demonstration. Coordinates remain useful for command-palette shortcuts, documentation and future automation, but instructors do not need to type one to start a class.
 
 The manifest's `layout` object gives the extension the audience-first roots: `teacher/` for instructor-only content, `student/` for student-facing content including `student/pdf/`, and `tooling/` for portable demos and scripts. Resource paths remain explicit, so the extension can also support a course with different folder names by reading its `layout` values.
 
-Open the Course Presenter icon in the Activity Bar, choose `Set course root`, select the cloned `courses` folder, and enter `INF1099:week-03:fr`. The sidebar shows the weekly objective and whether Presentation, Lab, Quiz and Demo are available. The Presentation button opens the synchronized PDF and English notes views. The Demo button starts the configured demo and shows its output.
+Open the Course Presenter icon in the Activity Bar and use the week picker described above. The sidebar shows the weekly objective and whether Presentation, Lab, Quiz and Demo are available. The Presentation button opens the synchronized PDF and English notes views. The Demo button starts the presentation and the prepare phase in the visible Course demo terminal.
 
 The same flow is available from `Marp Presentation: Present Course Coordinate` in the Command Palette.
 
 The current INF1099 course manifest is at `course.json` in the course repository.
+
+## Demo manifest contract
+
+A demo can use the legacy `steps` list, but new courses should declare explicit lifecycle phases:
+
+```json
+{
+  "id": "classroom-environment",
+  "title": "Classroom database environment",
+  "description": "Start the local services used in this week's discussion.",
+  "requirements": ["Docker Desktop", "Python 3"],
+  "triggerSlide": 14,
+  "durationMinutes": 15,
+  "managedProject": "my-course-classroom",
+  "diagram": "tooling/demos/classroom-environment.mmd",
+  "talkTrack": ["Explain the architecture while the services become ready."],
+  "phases": {
+    "preflight": [{ "label": "Check prerequisites", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["preflight"] } }],
+    "prepare": [{ "label": "Start the environment", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["prepare"] } }],
+    "run": [{ "label": "Run the classroom example", "command": { "runtime": "python", "script": "tooling/demo.py" } }],
+    "verify": [{ "label": "Verify services", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["verify"] } }],
+    "cleanup": [{ "label": "Stop managed services", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["cleanup"] } }]
+  }
+}
+```
+
+`triggerSlide` is one-based and gives the instructor a pause point. `diagram` is resolved relative to the course root and is shown with its Mermaid source in the notes view. `managedProject` documents the cleanup boundary; the demo script itself must enforce that same boundary.
 
 ## Development
 
@@ -64,9 +116,8 @@ To run it from VS Code:
 
 1. Open this repository in VS Code.
 2. Press `F5` to start an Extension Development Host.
-3. Run `Marp Presentation: Present Course Coordinate` from the Command Palette.
-4. Select `course.json`, enter the coordinate, and choose English or French when needed.
-5. Put the Student PDF webview on the projector or external display and keep Instructor Notes on the laptop display.
+3. Open the Course Presenter icon and use the week picker, or run `Marp Presentation: Present Course Coordinate` from the Command Palette for a deep link.
+4. Put the Student PDF webview on the projector or external display and keep Instructor Notes on the laptop display.
 
 For direct file mode, use `Marp Presentation: Open Presenter` instead.
 

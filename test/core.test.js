@@ -13,9 +13,12 @@ const {
   resolveCommand,
   resolveCourseLayout,
   resolveCourseCoordinate,
+  resolveDemoPhase,
+  resolveDemoPlan,
   resolveDemoSteps,
   resolveManifestPath,
   splitMarpSlides,
+  getDemoCheckpoint,
 } = require("../src/core");
 
 const deck = `---\nmarp: true\n---\n# One\n\n---\n# Two`;
@@ -148,6 +151,30 @@ test("resolveDemoSteps expands bootstrap and showcase steps", () => {
   assert.equal(steps.length, 2);
   assert.equal(steps[0].label, "Bootstrap demo");
   assert.equal(steps[1].label, "Run showcase");
+});
+
+test("resolveDemoPlan resolves lifecycle phases and checkpoint metadata", () => {
+  const demo = {
+    id: "sample-demo",
+    triggerSlide: 9,
+    diagram: "tooling/demo.mmd",
+    talkTrack: ["Explain the boundary."],
+    phases: {
+      preflight: [{ label: "Check Docker", command: { runtime: "python", script: "demo.py", arguments: ["preflight"] } }],
+      prepare: [{ label: "Start services", command: { runtime: "python", script: "demo.py", arguments: ["prepare"] } }],
+      run: [{ label: "Show result", command: { runtime: "python", script: "demo.py", arguments: ["run"] } }],
+      verify: [{ label: "Verify", command: { runtime: "python", script: "demo.py", arguments: ["verify"] } }],
+      cleanup: [{ label: "Clean up", command: { runtime: "python", script: "demo.py", arguments: ["cleanup"] } }],
+    },
+  };
+  const plan = resolveDemoPlan(demo, "darwin");
+  assert.equal(plan.phases.prepare[0].program, "python3");
+  assert.deepEqual(plan.phases.run[0].args, ["demo.py", "run"]);
+  assert.equal(plan.diagram, "tooling/demo.mmd");
+  assert.equal(resolveDemoPhase(demo, "verify", "darwin").length, 1);
+  assert.deepEqual(getDemoCheckpoint(demo, 8), { kind: "upcoming", distance: 1, message: "Demo in 1 slide" });
+  assert.deepEqual(getDemoCheckpoint(demo, 9), { kind: "checkpoint", distance: 0, message: "Demo checkpoint — pause here" });
+  assert.equal(getDemoCheckpoint(demo, 10).kind, "passed");
 });
 
 test("buildDemoInstructions explains a demo to the instructor", () => {

@@ -11,6 +11,7 @@ const {
   extractSpeakerNotes,
   parseCourseCoordinate,
   resolveCommand,
+  resolveCourseLayout,
   resolveCourseCoordinate,
   resolveDemoSteps,
   resolveManifestPath,
@@ -75,6 +76,20 @@ test("parseCourseCoordinate rejects malformed coordinates", () => {
   assert.throws(() => parseCourseCoordinate("INF1099:week-03:es"), /Language/);
 });
 
+test("resolveCourseLayout provides audience-first defaults and accepts overrides", () => {
+  assert.deepEqual(resolveCourseLayout({}), {
+    teacher: "teacher",
+    student: "student",
+    tooling: "tooling",
+  });
+  assert.deepEqual(resolveCourseLayout({ layout: { teacher: "instructor", student: "learners" } }), {
+    teacher: "instructor",
+    student: "learners",
+    tooling: "tooling",
+  });
+  assert.throws(() => resolveCourseLayout({ layout: { student: "../private" } }), /inside the course root/);
+});
+
 test("resolveCourseCoordinate maps a generic manifest unit", () => {
   const manifest = {
     course: { id: "INF1099" },
@@ -98,6 +113,11 @@ test("resolveCourseCoordinate maps a generic manifest unit", () => {
   assert.equal(result.presentation.instructor, "fr.md");
   assert.equal(result.objective, "Expliquer les utilisateurs");
   assert.equal(result.lab, "fr/lab.md");
+  assert.deepEqual(result.layout, {
+    teacher: "teacher",
+    student: "student",
+    tooling: "tooling",
+  });
 });
 
 test("resolveManifestPath rejects paths outside the manifest root", () => {

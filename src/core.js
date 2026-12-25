@@ -92,6 +92,32 @@ function parseCourseCoordinate(coordinate) {
   return { courseId: parts[0], weekNumber, weekKey: String(weekNumber).padStart(2, "0"), language };
 }
 
+/** Resolve the audience-first course layout, with portable defaults. */
+function resolveCourseLayout(manifest) {
+  if (!manifest || typeof manifest !== "object") {
+    throw new TypeError("Course manifest must be an object");
+  }
+  const configured = manifest.layout || {};
+  if (typeof configured !== "object" || Array.isArray(configured)) {
+    throw new TypeError("Course layout must be an object");
+  }
+  const defaults = { teacher: "teacher", student: "student", tooling: "tooling" };
+  const layout = {};
+  for (const area of Object.keys(defaults)) {
+    const value = configured[area] || defaults[area];
+    if (typeof value !== "string" || !value.trim()) {
+      throw new Error(`Course layout area ${area} must be a relative path`);
+    }
+    const portable = value.replaceAll("\\", "/");
+    const normalized = path.posix.normalize(portable);
+    if (path.posix.isAbsolute(normalized) || normalized === "." || normalized === ".." || normalized.startsWith("../")) {
+      throw new Error(`Course layout area ${area} must stay inside the course root`);
+    }
+    layout[area] = normalized;
+  }
+  return layout;
+}
+
 /** Resolve a coordinate against a generic course.json manifest. */
 function resolveCourseCoordinate(manifest, coordinate, requestedLanguage) {
   if (!manifest || typeof manifest !== "object") {
@@ -104,6 +130,7 @@ function resolveCourseCoordinate(manifest, coordinate, requestedLanguage) {
   if (!manifestCourse || String(manifestCourse).toLowerCase() !== parsed.courseId.toLowerCase()) {
     throw new Error(`Course ${parsed.courseId} is not defined by this manifest`);
   }
+  const layout = resolveCourseLayout(manifest);
   const language = (parsed.language || requestedLanguage || manifest.defaultLanguage || "en").toLowerCase();
   if (!["en", "fr"].includes(language)) {
     throw new Error("Language must be en or fr");
@@ -135,6 +162,7 @@ function resolveCourseCoordinate(manifest, coordinate, requestedLanguage) {
     weekNumber: parsed.weekNumber,
     weekKey: parsed.weekKey,
     language,
+    layout,
     title: typeof week.title === "object"
       ? (week.title[language] || week.title.en || week.title.fr)
       : (week.title || `Week ${parsed.weekKey}`),
@@ -231,6 +259,7 @@ module.exports = {
   clampSlideIndex,
   escapeHtml,
   parseCourseCoordinate,
+  resolveCourseLayout,
   resolveCourseCoordinate,
   resolveManifestPath,
   resolveCommand,

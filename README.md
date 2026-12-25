@@ -20,12 +20,13 @@ Add a `course.json` file at the root of a course repository. The manifest separa
 {
   "schemaVersion": 1,
   "course": { "id": "INF1099", "title": "Database Administration" },
+  "layout": { "teacher": "teacher", "student": "student", "tooling": "tooling" },
   "units": {
     "week-03": {
       "title": { "en": "Users, roles and permissions", "fr": "Utilisateurs, rôles et permissions" },
       "presentation": {
-        "en": { "studentPdf": "student-pdfs/en/week_03/student.pdf", "instructorMarkdown": "en/week_03/instructor.md" },
-        "fr": { "studentPdf": "student-pdfs/fr/week_03/student.pdf", "instructorMarkdown": "fr/week_03/instructor.md" }
+        "en": { "studentPdf": "student/pdf/en/week_03/student.pdf", "studentMarkdown": "student/source/en/week_03/student.md", "instructorMarkdown": "teacher/source/en/week_03/instructor.md" },
+        "fr": { "studentPdf": "student/pdf/fr/week_03/student.pdf", "studentMarkdown": "student/source/fr/week_03/student.md", "instructorMarkdown": "teacher/source/fr/week_03/instructor.md" }
       },
       "demo": {
         "description": "Show identity and database authorization.",
@@ -41,6 +42,8 @@ Add a `course.json` file at the root of a course repository. The manifest separa
 ```
 
 The extension supports `course:week`, `course:week-03`, and an optional language suffix such as `INF1099:week-03:fr`. It resolves the PDF, instructor deck and demo plan from the manifest, validates that paths remain inside the course root, shows the exact run steps, and runs commands without a shell. Python resolves to `python3` on macOS/Linux and `py -3` on Windows. A unit may set `"demo": null` when it has no live demonstration.
+
+The manifest's `layout` object gives the extension the audience-first roots: `teacher/` for instructor-only content, `student/` for student-facing content including `student/pdf/`, and `tooling/` for portable demos and scripts. Resource paths remain explicit, so the extension can also support a course with different folder names by reading its `layout` values.
 
 Open the Course Presenter icon in the Activity Bar, choose `Set course root`, select the cloned `courses` folder, and enter `INF1099:week-03:fr`. The sidebar shows the weekly objective and whether Presentation, Lab, Quiz and Demo are available. The Presentation button opens the synchronized PDF and English notes views. The Demo button starts the configured demo and shows its output.
 
@@ -80,4 +83,4 @@ Explain the main point and ask students to connect it to the demonstration.
 -->
 ```
 
-The course repository contains generated instructor decks under each weekly `instructor` or `instructeur` folder. Student decks remain separate and contain no speaker notes.
+The course repository contains generated instructor decks under `teacher/source/en/.../instructor/` and `teacher/source/fr/.../instructeur/`. Student decks remain under `student/source/en/` and `student/source/fr/`, and rendered student PDFs remain under `student/pdf/`; none contain speaker notes.

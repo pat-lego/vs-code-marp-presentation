@@ -24,8 +24,8 @@ Add a `course.json` file at the root of a course repository. The manifest separa
     "week-03": {
       "title": { "en": "Users, roles and permissions", "fr": "Utilisateurs, rôles et permissions" },
       "presentation": {
-        "en": { "studentPdf": "pdf/en/week_03/student.pdf", "instructorMarkdown": "en/week_03/instructor.md" },
-        "fr": { "studentPdf": "pdf/fr/week_03/student.pdf", "instructorMarkdown": "fr/week_03/instructor.md" }
+        "en": { "studentPdf": "student-pdfs/en/week_03/student.pdf", "instructorMarkdown": "en/week_03/instructor.md" },
+        "fr": { "studentPdf": "student-pdfs/fr/week_03/student.pdf", "instructorMarkdown": "fr/week_03/instructor.md" }
       },
       "demo": {
         "description": "Show identity and database authorization.",

@@ -1,0 +1,159 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const { extractNotesBySlide } = require("../src/core");
+const { createMockVscode } = require("./support/mock-vscode");
+const {
+  createSuccessfulSpawn,
+  executeNotesWebview,
+  loadExtensionWithMock,
+} = require("./support/extension-harness");
+
+const courseRoot = path.resolve(__dirname, "../../courses/INF1099");
+const manifestPath = path.join(courseRoot, "course.json");
+const languages = ["en", "fr"];
+const layouts = ["two-screen", "one-screen"];
+const phases = ["preflight", "prepare", "run", "verify", "cleanup"];
+
+function resolveWeekKey(key) {
+  const match = String(key).match(/(\d{1,2})$/);
+  return match ? match[1].padStart(2, "0") : key;
+}
+
+function waitForMessage(panel, predicate, label) {
+  return new Promise((resolve, reject) => {
+    const deadline = Date.now() + 2000;
+    const poll = () => {
+      const message = panel.webview.messages.find(predicate);
+      if (message) return resolve(message);
+      if (Date.now() >= deadline) return reject(new Error(`Timed out waiting for ${label}`));
+      setImmediate(poll);
+    };
+    poll();
+  });
+}
+
+async function openCourseWeek(api, vscode, language, layout, weekKey) {
+  await api.courseProvider.loadWeek(weekKey, language, layout);
+  await api.courseProvider.presentCurrent(false);
+  const panels = vscode.__state.panels.slice(-2);
+  const presentation = panels.find((panel) => panel.viewType === "marpStudentPresentation");
+  const notes = panels.find((panel) => panel.viewType === "marpInstructorNotes");
+  assert.ok(presentation, `${weekKey}/${language}/${layout}: student panel was not created`);
+  assert.ok(notes, `${weekKey}/${language}/${layout}: notes panel was not created`);
+  assert.equal(
+    presentation.viewColumn,
+    layout === "one-screen" ? vscode.ViewColumn.One : vscode.ViewColumn.Two,
+    `${weekKey}/${language}/${layout}: student panel column`,
+  );
+  assert.equal(
+    notes.viewColumn,
+    layout === "one-screen" ? vscode.ViewColumn.Two : vscode.ViewColumn.One,
+    `${weekKey}/${language}/${layout}: notes panel column`,
+  );
+  return { presentation, notes };
+}
+
+async function exerciseEverySlide(notesPanel, expectedNotes, label) {
+  const { dom, outbound } = executeNotesWebview(notesPanel);
+  assert.equal(dom.window.document.querySelector("#progress").textContent, `Slide 1 of ${expectedNotes.length}`, `${label}: initial slide`);
+  for (let index = 0; index < expectedNotes.length; index += 1) {
+    assert.equal(dom.window.document.querySelector("#progress").textContent, `Slide ${index + 1} of ${expectedNotes.length}`, `${label}: progress ${index + 1}`);
+    assert.equal(dom.window.document.querySelector("#note").textContent, expectedNotes[index], `${label}: note ${index + 1}`);
+    if (index < expectedNotes.length - 1) {
+      outbound.length = 0;
+      dom.window.document.querySelector("#next").click();
+      assert.equal(outbound.length, 1, `${label}: next message ${index + 1}`);
+      assert.equal(outbound[0].type, "setIndex", `${label}: next message type ${index + 1}`);
+      assert.equal(outbound[0].index, index + 1, `${label}: next message index ${index + 1}`);
+      dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "setIndex", index: index + 1 } }));
+    }
+  }
+  for (let index = expectedNotes.length - 1; index > 0; index -= 1) {
+    outbound.length = 0;
+    dom.window.document.querySelector("#previous").click();
+    assert.equal(outbound.length, 1, `${label}: previous message ${index}`);
+    assert.equal(outbound[0].index, index - 1, `${label}: previous message index ${index}`);
+    dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "setIndex", index: index - 1 } }));
+  }
+  dom.window.close();
+}
+
+async function exerciseDemoPhases(api, notesPanel, label) {
+  for (const phase of phases) {
+    notesPanel.webview.messages.length = 0;
+    const { dom, outbound } = executeNotesWebview(notesPanel, (message) => {
+      if (message.type === "runDemoPhase") return notesPanel.webview.receiveMessage(message);
+      return undefined;
+    });
+    const button = dom.window.document.querySelector(`[data-phase="${phase}"]`);
+    assert.ok(button, `${label}: ${phase} button missing`);
+    button.click();
+    assert.equal(outbound.length, 1, `${label}: ${phase} button message`);
+    assert.equal(outbound[0].type, "runDemoPhase", `${label}: ${phase} message type`);
+    assert.equal(outbound[0].phase, phase, `${label}: ${phase} message phase`);
+    await waitForMessage(notesPanel, (message) => message.type === "demoStatus" && message.running === false, `${label}: ${phase} completion`);
+    assert.equal(notesPanel.webview.messages.some((message) => message.type === "demoOutput"), true, `${label}: ${phase} output`);
+    dom.window.close();
+  }
+}
+
+test("INF1099 exhaustive UI validation covers every slide, language, layout and demo", { timeout: 120000 }, async () => {
+  assert.equal(fs.existsSync(manifestPath), true, `Course manifest missing: ${manifestPath}`);
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const vscode = createMockVscode();
+  const extension = loadExtensionWithMock(vscode, createSuccessfulSpawn(vscode.__state));
+  const context = vscode.__createContext({
+    "marpPresentation.courseManifest": manifestPath,
+    "marpPresentation.presentationLayout": "two-screen",
+  });
+  const api = extension.activate(context);
+  const sidebar = vscode.__createWebviewView();
+  api.courseProvider.resolveWebviewView(sidebar);
+
+  let presentationCount = 0;
+  let demoCount = 0;
+  let slideStates = 0;
+  let demoPhaseExecutions = 0;
+  for (const [unitKey, unit] of Object.entries(manifest.units)) {
+    const weekKey = resolveWeekKey(unitKey);
+    for (const language of languages) {
+      const presentation = unit.presentation[language];
+      const instructorPath = path.join(courseRoot, presentation.instructorMarkdown);
+      const studentPdfPath = path.join(courseRoot, presentation.studentPdf);
+      assert.equal(fs.existsSync(instructorPath), true, `${unitKey}/${language}: instructor deck missing`);
+      assert.equal(fs.existsSync(studentPdfPath), true, `${unitKey}/${language}: student PDF missing`);
+      const expectedNotes = extractNotesBySlide(fs.readFileSync(instructorPath, "utf8"));
+      assert.ok(expectedNotes.length > 0, `${unitKey}/${language}: no slides`);
+      const pdfDocument = await getDocument({
+        data: new Uint8Array(fs.readFileSync(studentPdfPath)),
+        disableWorker: true,
+      }).promise;
+      assert.equal(pdfDocument.numPages, expectedNotes.length, `${unitKey}/${language}: PDF and instructor slide counts differ`);
+      await pdfDocument.destroy();
+      for (const layout of layouts) {
+        const { notes } = await openCourseWeek(api, vscode, language, layout, weekKey);
+        await exerciseEverySlide(notes, expectedNotes, `${unitKey}/${language}/${layout}`);
+        presentationCount += 1;
+        slideStates += expectedNotes.length;
+        if (unit.demo) {
+          assert.match(notes.webview.html, /Demo checkpoint/);
+          await exerciseDemoPhases(api, notes, `${unitKey}/${language}/${layout}`);
+          demoCount += 1;
+          demoPhaseExecutions += phases.length;
+        }
+      }
+    }
+  }
+
+  assert.equal(presentationCount, Object.keys(manifest.units).length * languages.length * layouts.length);
+  assert.equal(demoCount, Object.values(manifest.units).filter((unit) => unit.demo).length * languages.length * layouts.length);
+  assert.equal(vscode.__state.errors.length, 0, `Unexpected UI errors: ${vscode.__state.errors.join(" | ")}`);
+  assert.ok(vscode.__state.spawned.length > 0, "Demo phases did not invoke the mocked process boundary");
+  console.log(`Exhaustive coverage: ${presentationCount} presentation sessions, ${slideStates} slide states, ${demoCount} demo sessions, ${demoPhaseExecutions} mocked demo phases.`);
+  extension.deactivate();
+});

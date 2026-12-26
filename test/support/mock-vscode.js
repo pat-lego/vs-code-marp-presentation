@@ -105,6 +105,7 @@ function createMockVscode() {
     layoutCommands: [],
     panels: [],
     terminals: [],
+    spawned: [],
     errors: [],
     providers: new Map(),
   };

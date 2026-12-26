@@ -179,6 +179,7 @@ function resolveCourseCoordinate(manifest, coordinate, requestedLanguage) {
     lab: localized(week.lab),
     quiz: localized(week.quiz),
     demo: week.demo || null,
+    events: Array.isArray(week.events) ? week.events : [],
   };
 }
 
@@ -278,6 +279,30 @@ function resolveDemoPlan(demo, platform = process.platform) {
   };
 }
 
+// Compute from slide numbers so jumping and stepping back give identical warnings.
+function buildEventWarnings(demo, events, slideCount) {
+  const warnings = Array.from({ length: slideCount }, () => []);
+  const schedule = [{ triggerSlide: demo?.triggerSlide, label: "Demo" },
+    ...(Array.isArray(events) ? events : [])];
+  const valid = schedule.filter(event =>
+    Number.isInteger(event?.triggerSlide) && event.triggerSlide >= 1 && event.triggerSlide <= slideCount &&
+    typeof event.label === "string" && event.label.trim());
+  for (const { triggerSlide, label } of valid.sort((a, b) => a.triggerSlide - b.triggerSlide)) {
+    const name = label.trim();
+    for (let n = Math.max(1, triggerSlide - 5); n <= triggerSlide; n++) {
+      const distance = triggerSlide - n;
+      const message = distance ? countdown(name, distance)
+        : name === "Demo" ? "Demo checkpoint" : name + " now";
+      if (!warnings[n - 1].includes(message)) warnings[n - 1].push(message);
+    }
+  }
+  return warnings.map(messages => messages.join("  ·  "));
+}
+
+function countdown(label, distance) {
+  return `${label} in ${distance} slide${distance === 1 ? "" : "s"}`;
+}
+
 /** Describe the demo checkpoint relative to the current one-based slide number. */
 function getDemoCheckpoint(demo, slideNumber) {
   const triggerSlide = demo && Number.isInteger(demo.triggerSlide) ? demo.triggerSlide : null;
@@ -286,7 +311,7 @@ function getDemoCheckpoint(demo, slideNumber) {
   }
   if (slideNumber < triggerSlide) {
     const distance = triggerSlide - slideNumber;
-    return { kind: "upcoming", distance, message: `Demo in ${distance} slide${distance === 1 ? "" : "s"}` };
+    return { kind: "upcoming", distance, message: countdown("Demo", distance) };
   }
   if (slideNumber === triggerSlide) {
     return { kind: "checkpoint", distance: 0, message: "Demo checkpoint — pause here" };
@@ -328,5 +353,6 @@ module.exports = {
   resolveDemoPlan,
   resolveDemoSteps,
   getDemoCheckpoint,
+  buildEventWarnings,
   buildDemoInstructions,
 };

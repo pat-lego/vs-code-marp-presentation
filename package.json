@@ -2,7 +2,7 @@
   "name": "vs-code-marp-presentation",
   "displayName": "Course Presenter for Marp",
   "description": "Resolve course coordinates, present Marp PDFs and keep instructor notes and classroom demos in sync.",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "publisher": "pat-lego",
   "license": "MIT",
   "repository": {

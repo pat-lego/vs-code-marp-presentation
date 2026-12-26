@@ -1,4 +1,5 @@
 "use strict";
+const { expectedWarning } = require("../test/support/event-expectations");
 
 const assert = require("node:assert/strict");
 const { execFileSync, spawn } = require("node:child_process");
@@ -73,19 +74,25 @@ async function openWeek(page, sidebar, key, language, layout) {
   return { student, notes, expected };
 }
 
-async function checkDeck(session, unit) {
+async function checkDeck(session, unit, capture) {
   const { student, notes, expected } = session;
   for (let number = 1; number <= expected.length; number++) {
     if (number > 1) {
       await notes.evaluate(() => document.getElementById("next").click());
       await checkSlide(student, notes, expected, number);
     }
-    const distance = unit.demo?.triggerSlide - number;
     const status = await notes.evaluate(() => {
       const cue = document.querySelector("#checkpoint");
-      return cue && !cue.hidden ? cue.textContent : "";
+      if (cue.hidden) return "";
+      const bounds = cue.getBoundingClientRect();
+      if (bounds.height === 0 || bounds.top < 0 || Number(getComputedStyle(cue).fontWeight) < 700 ||
+          bounds.bottom > document.querySelector("#note").getBoundingClientRect().top) {
+        throw new Error("Expected a visible bold cue above the instructor note");
+      }
+      return cue.textContent;
     });
-    assert.equal(status, distance === 0 ? "Demo checkpoint" : distance === 1 ? "Demo next slide" : "");
+    assert.equal(status, expectedWarning(unit, number));
+    if (capture && number === unit.demo.triggerSlide - 5) await capture();
   }
   return expected.length;
 }
@@ -144,7 +151,9 @@ async function run(language, layout) {
       let count = 0;
       for (const [key, unit] of Object.entries(units)) {
         const session = key === "week-01" ? first : await openWeek(page, sidebar, key, language, layout);
-        count += await checkDeck(session, unit);
+        count += await checkDeck(session, unit, key === "week-01" ? () =>
+          page.screenshot({ path: path.join(work, "Countdown-" + language + "-" + layout + ".png"), scale: "css" })
+          : null);
       }
       console.log("VS Code rendered", count, "slides across", Object.keys(units).length, "weeks", language, layout);
     }

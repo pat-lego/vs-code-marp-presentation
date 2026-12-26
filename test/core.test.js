@@ -20,6 +20,7 @@ const {
   resolvePresentationLayout,
   splitMarpSlides,
   getDemoCheckpoint,
+  buildEventWarnings,
 } = require("../src/core");
 
 const deck = `---\nmarp: true\n---\n# One\n\n---\n# Two`;
@@ -183,6 +184,26 @@ test("resolveDemoPlan resolves lifecycle phases and checkpoint metadata", () => 
   assert.deepEqual(getDemoCheckpoint(demo, 8), { kind: "upcoming", distance: 1, message: "Demo in 1 slide" });
   assert.deepEqual(getDemoCheckpoint(demo, 9), { kind: "checkpoint", distance: 0, message: "Demo checkpoint — pause here" });
   assert.equal(getDemoCheckpoint(demo, 10).kind, "passed");
+});
+
+test("event countdown starts five slides out, includes the checkpoint and clears", () => {
+  assert.deepEqual(buildEventWarnings({ triggerSlide: 7 }, [], 8), [
+    "", "Demo in 5 slides", "Demo in 4 slides", "Demo in 3 slides", "Demo in 2 slides",
+    "Demo in 1 slide", "Demo checkpoint", "",
+  ]);
+  assert.deepEqual(buildEventWarnings(null, [{ label: "Quiz 1", triggerSlide: 2 }], 3),
+    ["Quiz 1 in 1 slide", "Quiz 1 now", ""]);
+});
+
+test("event cues coexist in time order and ignore duplicates and invalid slide numbers", () => {
+  assert.deepEqual(buildEventWarnings({ triggerSlide: 2 }, [
+    { label: "Break", triggerSlide: 3 }, { label: "Demo", triggerSlide: 2 },
+    { label: " Check ", triggerSlide: 2 },
+  ], 3), ["Demo in 1 slide  ·  Check in 1 slide  ·  Break in 2 slides",
+    "Demo checkpoint  ·  Check now  ·  Break in 1 slide", "Break now"]);
+  assert.deepEqual(buildEventWarnings(null, undefined, 1), [""]);
+  assert.deepEqual(buildEventWarnings({ triggerSlide: 3 }, [null, {}, { label: " ", triggerSlide: 1 },
+    ...[0, -1, 1.5, "1", 3].map(triggerSlide => ({ label: "Lab", triggerSlide }))], 2), ["", ""]);
 });
 
 test("buildDemoInstructions explains a demo to the instructor", () => {

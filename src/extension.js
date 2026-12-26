@@ -5,6 +5,7 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const vscode = require("vscode");
 const {
+  buildEventWarnings,
   clampSlideIndex,
   extractNotesBySlide,
   resolveCourseCoordinate,
@@ -83,7 +84,7 @@ function notesHtml(webview, notesForSlides, context) {
     #note::first-line { font-weight: 650; }
     #demo { margin-top: 10px; }
     .demo-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
-    #checkpoint { color: var(--vscode-editorWarning-foreground); font-weight: 600; }
+    #checkpoint { display: block; margin-bottom: 4px; color: var(--vscode-editorWarning-foreground, currentColor); font-weight: 700; font-variant-numeric: tabular-nums; white-space: pre-wrap; }
     #demo-status, #demo-description, #demo-requirements, #demo-meta { color: var(--vscode-descriptionForeground); }
     #demo-content { margin-top: 8px; padding: 12px; border-radius: 7px; background: var(--vscode-sideBar-background); }
     #demo-title { font-weight: 650; }
@@ -119,11 +120,13 @@ function notesHtml(webview, notesForSlides, context) {
     </nav>
   </div>
   <div class="progress-track"><div id="progress-fill"></div></div>
-  <section id="note-card" aria-label="Speaker notes"><div id="note" aria-live="polite"></div></section>
+  <section id="note-card" aria-label="Speaker notes">
+    <strong id="checkpoint" role="status" aria-atomic="true" hidden></strong>
+    <div id="note" aria-live="polite"></div>
+  </section>
   <div id="demo">
     <div class="demo-header">
       <button id="demo-toggle" class="secondary" aria-controls="demo-content" aria-expanded="false">Demo tools</button>
-      <span id="checkpoint" role="status" hidden></span>
       <span id="demo-status" role="status"></span>
     </div>
     <div id="demo-content" hidden>
@@ -235,11 +238,10 @@ function notesHtml(webview, notesForSlides, context) {
       }
     }
     function renderCheckpoint(slideNumber) {
-      if (!demoPlan) return;
-      const distance = demoPlan.triggerSlide ? demoPlan.triggerSlide - slideNumber : null;
-      checkpoint.hidden = distance !== 0 && distance !== 1;
-      checkpoint.textContent = distance === 1 ? 'Demo next slide' : distance === 0 ? 'Demo checkpoint' : '';
-      setDemoExpanded(distance === 0);
+      const warning = context.warnings[slideNumber - 1];
+      checkpoint.hidden = !warning;
+      checkpoint.textContent = warning;
+      if (demoPlan) setDemoExpanded(demoPlan.triggerSlide === slideNumber);
     }
     function render(nextIndex, notify = true) {
       const target = Math.max(0, Math.min(nextIndex, notes.length - 1));
@@ -805,6 +807,7 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
   session.notesPanel.webview.html = notesHtml(session.notesPanel.webview, notes, {
     header,
     demoPlan,
+    warnings: buildEventWarnings(demoPlan, resolved?.events, notes.length),
   });
   session.notesPanel.webview.onDidReceiveMessage((message) => {
     if (session !== current) return;

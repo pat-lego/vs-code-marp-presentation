@@ -66,7 +66,7 @@ The extension currently provides:
 - a remembered two-screen layout with presentation and notes in separate editor groups;
 - synchronized student PDF pages and instructor notes;
 - Previous, Next, arrow-key and space-bar navigation;
-- demo checkpoint warnings before the configured slide;
+- bold instructor-only countdowns for demo.triggerSlide and unit.events, including weeks without managed demos;
 - visible demo lifecycle controls and a named VS Code terminal;
 - Docker/Compose/port preflight errors and managed demo cleanup;
 - Mermaid source, compact diagram preview and English talk track;
@@ -82,12 +82,12 @@ The sidebar is a professional instructor tool, not a default HTML form. Keep the
 - free of native white form controls in dark themes;
 - built from clear hierarchy, grouped cards and a single primary action;
 - accessible with visible focus states, semantic labels and reduced-motion support;
-- keep navigation fixed above the current note and verify both fit at 1096 × 240 CSS pixels. Keep demo details below the note and collapsed until requested or at the checkpoint. Warn one slide ahead only.
+- keep navigation fixed above the current note and verify both fit at 1096 × 240 CSS pixels. Keep demo details below the note and collapsed until requested or at the checkpoint. Show bold 5, 4, 3, 2, 1 reminders above the note. Mark the event on arrival and clear it afterward. Test overlaps, backward navigation, jumps, weeks without demos and student isolation.
 - tested for its structural and CSS contracts whenever the UI changes.
 
 ### Instructor note contract
 
-Give the instructor one concrete talking point and one question or action specific to the current slide. Keep it to two or three short lines. Show the exact Marp note from the selected instructor deck, with no repeated title, automatic prefix or countdown above it.
+Keep the exact English Marp note for both language variants. Lead with the student goal, give an example and end with a check in three short lines. Render reminders separately above the note. Keep navigation fixed and demo tools below the note.
 
 Do not add generic session context, repeated transitions or a generic Demo line to every slide. Demo is allowed only when the slide itself is a demo checkpoint. Generated notes must be checked for non-empty content, English-only text, line count and duplicate slide notes.
 
@@ -129,7 +129,7 @@ npm install
 npm run test:all
 npm run package
 npm run test:vscode
-code --install-extension vs-code-marp-presentation-0.4.2.vsix --force
+code --install-extension vs-code-marp-presentation-0.5.0.vsix --force
 ```
 
 The VSIX is a build artifact and is ignored by Git. Reload VS Code after replacing an installed build.

@@ -1,4 +1,5 @@
 "use strict";
+const { expectedWarning } = require("./support/event-expectations");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -161,7 +162,11 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
             const box = note.getBoundingClientRect();
             const nav = next.getBoundingClientRect();
             const checkpoint = document.querySelector("#checkpoint");
-            return { text: note.textContent, messages: window.messages.splice(0),
+            const bounds = checkpoint.getBoundingClientRect();
+            return { cueFits: checkpoint.hidden || (bounds.height > 0 && bounds.top >= nav.bottom &&
+                bounds.bottom <= box.top && bounds.right <= innerWidth &&
+                Number(getComputedStyle(checkpoint).fontWeight) >= 700),
+              text: note.textContent, messages: window.messages.splice(0),
               fits: box.top >= 0 && box.height > 0 && box.bottom <= innerHeight && nav.bottom <= innerHeight,
               nav: [nav.left, nav.top], warning: !checkpoint || checkpoint.hidden ? "" : checkpoint.textContent,
               demo: Boolean(document.querySelector("#demo-content")?.getClientRects().length) };
@@ -171,7 +176,8 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
           nextPosition ??= state.nav;
           assert.deepEqual(state.nav, nextPosition, label);
           const distance = unit.demo?.triggerSlide - index - 1;
-          assert.equal(state.warning, distance === 0 ? "Demo checkpoint" : distance === 1 ? "Demo next slide" : "", label);
+          assert.equal(state.warning, expectedWarning(unit, index + 1), label);
+          assert.ok(state.cueFits, label);
           assert.equal(state.demo, distance === 0, label);
           if (index > 0) {
             assert.deepEqual(state.messages, [{ type: "setIndex", index }], label);

@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const { expectedWarning } = require("./support/event-expectations");
 const { extractNotesBySlide } = require("../src/core");
 const { createMockVscode } = require("./support/mock-vscode");
 const {
@@ -57,12 +58,19 @@ async function openCourseWeek(api, vscode, language, layout, weekKey) {
   return { presentation, notes };
 }
 
-async function exerciseEverySlide(notesPanel, expectedNotes, label) {
+async function exerciseEverySlide(notesPanel, expectedNotes, label, unit) {
   const { dom, outbound } = executeNotesWebview(notesPanel, message => notesPanel.webview.receiveMessage(message));
+  const cue = dom.window.document.querySelector("#note-card > strong#checkpoint");
+  const checkCue = number => {
+    const expected = expectedWarning(unit, number);
+    assert.equal(cue.textContent, expected, label + " warning " + number);
+    assert.equal(cue.hidden, !expected, label + " visibility " + number);
+  };
   assert.equal(dom.window.document.querySelector("#progress").textContent, `Slide 1 of ${expectedNotes.length}`, `${label}: initial slide`);
   for (let index = 0; index < expectedNotes.length; index += 1) {
     assert.equal(dom.window.document.querySelector("#progress").textContent, `Slide ${index + 1} of ${expectedNotes.length}`, `${label}: progress ${index + 1}`);
     assert.equal(dom.window.document.querySelector("#note").textContent, expectedNotes[index], `${label}: note ${index + 1}`);
+    checkCue(index + 1);
     if (index < expectedNotes.length - 1) {
       outbound.length = 0;
       dom.window.document.querySelector("#next").click();
@@ -78,6 +86,14 @@ async function exerciseEverySlide(notesPanel, expectedNotes, label) {
     assert.equal(outbound.length, 1, `${label}: previous message ${index}`);
     assert.equal(outbound[0].index, index - 1, `${label}: previous message index ${index}`);
     dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "setIndex", index: index - 1 } }));
+    checkCue(index);
+  }
+  // Simulate host jumps without stepping through the intervening slides.
+  outbound.length = 0;
+  for (const index of [expectedNotes.length - 1, 10, 11, 0].filter(i => i < expectedNotes.length)) {
+    dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "setIndex", index } }));
+    checkCue(index + 1);
+    assert.equal(outbound.length, 0);
   }
   dom.window.close();
 }
@@ -137,8 +153,9 @@ test("INF1099 exhaustive UI validation covers every slide, language, layout and 
       assert.equal(pdfDocument.numPages, expectedNotes.length, `${unitKey}/${language}: PDF and instructor slide counts differ`);
       await pdfDocument.destroy();
       for (const layout of layouts) {
-        const { notes } = await openCourseWeek(api, vscode, language, layout, weekKey);
-        await exerciseEverySlide(notes, expectedNotes, `${unitKey}/${language}/${layout}`);
+        const { notes, presentation } = await openCourseWeek(api, vscode, language, layout, weekKey);
+        assert.ok(!presentation.webview.html.includes('id="checkpoint"'));
+        await exerciseEverySlide(notes, expectedNotes, `${unitKey}/${language}/${layout}`, unit);
         presentationCount += 1;
         slideStates += expectedNotes.length;
         if (unit.demo) {

@@ -22,7 +22,7 @@ The coordinate syntax is a deep-link and automation interface, not the normal cl
 4. Select the class week and presentation language, then choose **Start class**.
 5. Review the objective and resource card. It explicitly marks Presentation, Lab, Quiz and Demo as available or not applicable.
 6. Choose **Present**. The student PDF and English instructor notes open in the selected layout.
-7. Use **Previous** and **Next** or the arrow keys in Instructor Notes. Space advances when focus is on the note. **Demo tools** sits below the current note. **Demo next slide** appears one slide before the checkpoint.
+7. Use **Previous** and **Next** or the arrow keys in Instructor Notes. Space advances when focus is on the note. **Demo tools** sits below the current note. A bold reminder above your notes counts down from **Demo in 5 slides** to **Demo in 1 slide**. On arrival you see **Demo checkpoint**. The reminder follows your position when you move backward or skip ahead. Students never see it.
 8. At the checkpoint, pause and use the demo controls. **Prepare environment** opens a visible integrated terminal and runs the managed setup while the notes view shows the Mermaid architecture and talk track.
 
 The demo controls are deliberately explicit:
@@ -111,6 +111,21 @@ A demo can use the legacy `steps` list, but new courses should declare explicit 
 ```
 
 `triggerSlide` is one-based and gives the instructor a pause point. `diagram` is resolved relative to the course root and is shown with its Mermaid source in the notes view. `managedProject` documents the cleanup boundary; the demo script itself must enforce that same boundary.
+
+## Instructor event countdowns
+
+The presenter automatically uses the unit's `demo.triggerSlide`. For breaks, quizzes, workshops or manual demonstrations, add an optional `events` list beside `demo` in the same week in `course.json`.
+
+```json
+{
+  "events": [
+    { "label": "Break", "triggerSlide": 14 },
+    { "label": "Workshop", "triggerSlide": 16 }
+  ]
+}
+```
+
+Count the cover as slide 1. Use short English labels shared by both language decks. Each event appears five slides ahead, stays visible through its slide and clears on the next slide. Nearby reminders share a line in chronological order. Only the configured demo opens demo tools. An event does not run commands or start a quiz. Leave activities without a fixed slide off the list. Reopen the week after editing the manifest.
 
 ## Development
 

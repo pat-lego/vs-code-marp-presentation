@@ -37,7 +37,7 @@ For every course supported by the extension, exhaustive UI coverage must iterate
 - student PDF page count versus instructor slide count;
 - presentation, lab, quiz and demo availability as declared by the manifest.
 
-For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 56 presentation sessions, 1,240 slide states, 32 demo sessions and 160 mocked demo phases.
+For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 56 presentation sessions, 1,272 slide states, 56 demo sessions and 280 mocked demo phases.
 
 ### Commands
 

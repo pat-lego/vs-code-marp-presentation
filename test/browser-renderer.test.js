@@ -196,5 +196,16 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
   }
   console.log("Chromium rendered", states, "PDF pages with matching notes in", sessions, "sessions.");
   assert.equal(sessions, 56);
-  assert.equal(states, 1240);
+  // Count each page independently of the instructor markdown used for navigation.
+  const { getDocument } = require("pdfjs-dist/build/pdf.js");
+  let pages = 0;
+  for (const unit of Object.values(units)) {
+    for (const { studentPdf } of Object.values(unit.presentation)) {
+      const doc = await getDocument({ data: new Uint8Array(fs.readFileSync(path.join(root, studentPdf))) }).promise;
+      pages += doc.numPages;
+      await doc.destroy();
+    }
+  }
+  assert.equal(states, 2 * pages);
+  assert.equal(pages, 636, "Update the reviewed course baseline if pages change");
 });

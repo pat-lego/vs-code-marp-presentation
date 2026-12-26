@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "course": { "id": "UIFIX", "title": "UI fixture" },
+  "defaultLanguage": "en",
+  "units": {
+    "week-01": {
+      "title": { "en": "Fixture week" },
+      "objective": { "en": "Exercise the presenter UI." },
+      "presentation": {
+        "en": {
+          "studentPdf": "student.pdf",
+          "instructorMarkdown": "instructor.md"
+        }
+      },
+      "lab": null,
+      "quiz": null,
+      "demo": null
+    }
+  }
+}

@@ -118,12 +118,13 @@ Requirements: VS Code 1.85 or newer and Node.js 18 or newer. The extension has n
 
 ```text
 npm test
+npm run test:ui
 npm run check
 npm run test:all
 npm run package
 ```
 
-`npm run package` runs `test:all` first. The test suite includes manifest/core unit tests, presenter contract checks, a synchronization regression test, PDF.js loading of a real PDF document, and syntax checks for the bundled PDF.js worker. This does not replace a final instructor smoke test in the installed VS Code build, but it prevents the class workflow from being released with the webview-level failures that the tests can detect.
+`npm run package` runs `test:all` first. The test suite includes manifest/core unit tests, presenter contract checks, a mocked VS Code UI harness, one-screen and two-screen panel-placement tests, a DOM-level Next-slide synchronization test, PDF.js loading of a real PDF document, and syntax checks for the bundled PDF.js worker. The mock VS Code implementation is in `test/support/mock-vscode.js`; its fixture course is in `test/fixtures/course/`. This still does not emulate every Electron rendering detail, but it now catches the class workflow failures that ordinary unit tests cannot.
 
 To run it from VS Code:
 

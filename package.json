@@ -70,6 +70,7 @@
   },
   "scripts": {
     "test": "node --test",
+    "test:ui": "node --test test/ui-harness.test.js",
     "check": "node --check src/core.js && node --check src/extension.js && node --check media/pdfjs/pdf.mjs && node --check media/pdfjs/pdf.worker.mjs",
     "test:all": "npm run check && npm test",
     "prepackage": "npm run test:all",
@@ -77,6 +78,7 @@
   },
   "devDependencies": {
     "@vscode/vsce": "^3.6.0",
+    "jsdom": "^26.1.0",
     "pdfjs-dist": "^4.10.38"
   }
 }

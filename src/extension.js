@@ -888,6 +888,7 @@ function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand("marpPresentation.openPresenter", openPresenter));
   context.subscriptions.push(vscode.commands.registerCommand("marpPresentation.openCourse", openCourseCoordinate));
   context.subscriptions.push(vscode.commands.registerCommand("marpPresentation.setCourseRoot", () => courseProvider.chooseCourseRoot()));
+  return { courseProvider };
 }
 
 function deactivate() {

@@ -1,0 +1,1 @@
+UI test placeholder. The UI harness verifies panel wiring and navigation; PDF.js loading is covered by test/pdf-renderer.test.js.

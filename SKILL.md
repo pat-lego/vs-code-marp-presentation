@@ -69,7 +69,7 @@ The extension currently provides:
 - bold instructor-only countdowns for demo.triggerSlide and unit.events, including weeks without managed demos;
 - visible demo lifecycle controls and a named VS Code terminal;
 - Docker/Compose/port preflight errors and managed demo cleanup;
-- Mermaid source, compact diagram preview and English talk track;
+- Mermaid source, compact diagram preview and localized talk track;
 - portable coordinate deep links for automation and command-palette use.
 
 Every item in this list needs a regression test when changed.
@@ -87,18 +87,18 @@ The sidebar is a professional instructor tool, not a default HTML form. Keep the
 
 ### Instructor note contract
 
-Keep the exact English Marp note for both language variants. Lead with the student goal, give an example and end with a check in three short lines. Render reminders separately above the note. Keep navigation fixed and demo tools below the note.
+Show the exact Marp note authored for the selected teaching language. Lead with the student goal, give an example and end with a check in three short lines. Render reminders separately above the note. Keep navigation fixed and demo tools below the note.
 
-Do not add generic session context, repeated transitions or a generic Demo line to every slide. Demo is allowed only when the slide itself is a demo checkpoint. Generated notes must be checked for non-empty content, English-only text, line count and duplicate slide notes.
+Do not add generic session context, repeated transitions or a generic Demo line to every slide. Demo is allowed only when the slide itself is a demo checkpoint. Generated notes must be checked for non-empty content, the correct teaching language, line count and duplicate slide notes.
 
 ## i18n expectations
 
 - Student presentation language is resolved from the manifest and must be tested for every language record.
 - English and French student Markdown, PDFs, labs and quizzes remain separate resources.
-- Instructor speaker notes are English-only, regardless of whether the student deck is English or French.
+- Speaker notes, navigation and built-in event warnings follow the deck language. Read legacy English-only comments for older courses.
 - A language change must not reuse the previous language's PDF, instructor deck, objective, lab or quiz.
 - Course-visible localized titles and objectives must exist in both language records where the course is bilingual.
-- Plugin chrome is currently English. Do not claim that the plugin UI is bilingual unless it is implemented and tested as such.
+- The sidebar and some demo controls remain English. Do not claim that the plugin UI is bilingual unless it is implemented and tested as such.
 
 ## Folder structure expectations
 
@@ -129,7 +129,7 @@ npm install
 npm run test:all
 npm run package
 npm run test:vscode
-code --install-extension vs-code-marp-presentation-0.5.0.vsix --force
+code --install-extension vs-code-marp-presentation-0.6.0.vsix --force
 ```
 
 The VSIX is a build artifact and is ignored by Git. Reload VS Code after replacing an installed build.
@@ -145,3 +145,9 @@ The VSIX is a build artifact and is ignored by Git. Reload VS Code after replaci
 7. Run `npm run package`, inspect the VSIX file list, install it, and report the exact test counts and commit.
 
 Do not add a new feature by editing only the generated HTML and then relying on a screenshot review. The test harness must make the behavior repeatable for the next course and the next agent.
+
+## Live rehearsal
+
+Verify separate localized note text and HTTPS source actions for every slide in both layouts. Check that the instructor can expand citations, that navigation resets the list, and that the student view receives neither notes nor links. Treat slide cues and sources as text. Only the host may resolve validated reference IDs.
+
+Test sequential preparation success and failure, including delays before the terminal opens. Verify that a failed bootstrap blocks the editor, a failed editor never yields completion and switching weeks cannot carry a pending phase to the next week. Run `npm run test:vscode -- --all` against the packaged VSIX. With the INF1099 lab ports available, use `npm run test:vscode -- --live-demo` for a separate review Compose project and a real DBeaver window. Inspect the visible terminal, READY line and active database. Clean up that review project and close only its editor.

@@ -4,7 +4,7 @@ const path = require("node:path");
 
 const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 const SLIDE_SEPARATOR = /\r?\n---\r?\n/;
-const SPEAKER_NOTES = /<!--\s*Speaker notes \(English only\):\s*([\s\S]*?)\s*-->/gi;
+const SPEAKER_NOTES = /<!--\s*Speaker notes \((?:English only|en|fr)\):\s*([\s\S]*?)\s*-->/gi;
 const DEMO_PHASES = ["preflight", "prepare", "run", "verify", "cleanup"];
 const PRESENTATION_LAYOUTS = ["two-screen", "one-screen"];
 
@@ -26,10 +26,27 @@ function extractSpeakerNotes(slide) {
   }
   const match = SPEAKER_NOTES.exec(slide);
   SPEAKER_NOTES.lastIndex = 0;
-  return match ? match[1].trim() : "";
+  return match ? match[1].split(/\r?\n\s*Sources:\s*\r?\n/)[0].trim() : "";
 }
 
-/** Extract one English note per slide from an instructor Marp deck. */
+/** Only explicitly cited HTTPS links inside private note comments are actionable. */
+function extractReferencesBySlide(markdown) {
+  return splitMarpSlides(markdown).slides.map(slide => {
+    const block = slide.matchAll(SPEAKER_NOTES).next().value?.[1];
+    const lines = block?.split(/\r?\n\s*Sources:\s*\r?\n/)[1]?.split(/\r?\n/) || [];
+    return lines.flatMap(line => {
+      const link = /^\[([^\]]+)\]\((https:\/\/[^\s<>]+)\)$/.exec(line.trim());
+      if (!link) return [];
+      try {
+        const url = new URL(link[2]);
+        if (url.username || url.password) return [];
+        return [{ title: link[1], url: url.href }];
+      } catch { return []; }
+    });
+  });
+}
+
+/** Extract one localized note per slide from an instructor Marp deck. */
 function extractNotesBySlide(instructorMarkdown) {
   const { slides } = splitMarpSlides(instructorMarkdown);
   return slides.map(extractSpeakerNotes);
@@ -178,7 +195,7 @@ function resolveCourseCoordinate(manifest, coordinate, requestedLanguage) {
     presentation,
     lab: localized(week.lab),
     quiz: localized(week.quiz),
-    demo: week.demo || null,
+    demo: localizeDemo(week.demo, language),
     events: Array.isArray(week.events) ? week.events : [],
   };
 }
@@ -261,6 +278,18 @@ function resolveDemoSteps(demo, platform = process.platform) {
   }));
 }
 
+// Allow translated teaching text without accepting commands or paths from a translation.
+function localizeDemo(demo, language) {
+  const copy = demo?.translations?.[language];
+  if (!copy) return demo || null;
+  return {
+    ...demo,
+    title: copy.title || demo.title,
+    description: copy.description || demo.description,
+    talkTrack: Array.isArray(copy.talkTrack) ? copy.talkTrack : demo.talkTrack,
+  };
+}
+
 /** Resolve all lifecycle phases and instructor-facing demo metadata. */
 function resolveDemoPlan(demo, platform = process.platform) {
   if (!demo) return null;
@@ -280,7 +309,7 @@ function resolveDemoPlan(demo, platform = process.platform) {
 }
 
 // Compute from slide numbers so jumping and stepping back give identical warnings.
-function buildEventWarnings(demo, events, slideCount) {
+function buildEventWarnings(demo, events, slideCount, language = "en") {
   const warnings = Array.from({ length: slideCount }, () => []);
   const schedule = [{ triggerSlide: demo?.triggerSlide, label: "Demo" },
     ...(Array.isArray(events) ? events : [])];
@@ -291,12 +320,21 @@ function buildEventWarnings(demo, events, slideCount) {
     const name = label.trim();
     for (let n = Math.max(1, triggerSlide - 5); n <= triggerSlide; n++) {
       const distance = triggerSlide - n;
-      const message = distance ? countdown(name, distance)
+      const message = language === "fr" ? frenchWarning(name, distance)
+        : distance ? countdown(name, distance)
         : name === "Demo" ? "Demo checkpoint" : name + " now";
       if (!warnings[n - 1].includes(message)) warnings[n - 1].push(message);
     }
   }
   return warnings.map(messages => messages.join("  ·  "));
+}
+
+function frenchWarning(name, distance) {
+  const names = { Demo: "Démo", Break: "Pause", Workshop: "Atelier", "Restore demo": "Démo de restauration",
+    "Final exam": "Examen final", "Review stations": "Postes de révision" };
+  const label = names[name] || name.replace(/^Assignment /, "Travail ");
+  if (!distance) return label + " maintenant";
+  return label + " dans " + distance + (distance === 1 ? " diapositive" : " diapositives");
 }
 
 function countdown(label, distance) {
@@ -340,6 +378,7 @@ module.exports = {
   splitMarpSlides,
   extractSpeakerNotes,
   extractNotesBySlide,
+  extractReferencesBySlide,
   buildPresentationModel,
   clampSlideIndex,
   escapeHtml,

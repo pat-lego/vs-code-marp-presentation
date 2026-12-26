@@ -16,6 +16,7 @@ const app = "/Applications/Visual Studio Code.app/Contents";
 const root = path.resolve(__dirname, "../../courses/INF1099");
 const manifest = path.join(root, "course.json");
 const { units } = require(manifest);
+const live = process.argv.includes("--live-demo");
 const exhaustive = process.argv.includes("--all");
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "presenter-smoke-"));
 const vsix = path.resolve(__dirname, "..", name + "-" + version + ".vsix");
@@ -38,7 +39,7 @@ async function findFrame(page, selector, previous = new Set()) {
   });
 }
 
-async function checkSlide(student, notes, expected, number) {
+async function checkSlide(student, notes, expected, language, number) {
   await student.waitForFunction(n =>
     document.querySelector("#page").dataset.page === String(n) || !document.querySelector("#error").hidden,
   number, { timeout: 15000 });
@@ -46,7 +47,7 @@ async function checkSlide(student, notes, expected, number) {
   assert.equal(await student.locator("#loading").isVisible(), false);
   assert.equal(await student.locator("#page").isVisible(), true);
   assert.equal(await notes.locator("#note").textContent(), expected[number - 1]);
-  assert.equal(await notes.locator("#progress").textContent(), "Slide " + number + " of " + expected.length);
+  assert.equal(await notes.locator("#progress").textContent(), (language === "fr" ? "Diapositive " + number + " sur " : "Slide " + number + " of ") + expected.length);
   assert.ok(await notes.locator("#note").evaluate(el => {
     const bounds = el.getBoundingClientRect();
     return bounds.top >= 0 && bounds.bottom <= innerHeight;
@@ -67,19 +68,28 @@ async function openWeek(page, sidebar, key, language, layout) {
   const notes = await findFrame(page, "#note", before);
   const deck = path.join(root, units[key].presentation[language].instructorMarkdown);
   const expected = extractNotesBySlide(fs.readFileSync(deck, "utf8"));
-  await checkSlide(student, notes, expected, 1);
+  await checkSlide(student, notes, expected, language, 1);
+  assert.equal(await notes.locator("html").getAttribute("lang"), language);
+  const cited = fs.readFileSync(deck, "utf8").split("\n---\n")[1].includes("\nSources:\n");
+  const summary = notes.locator("#sources summary");
+  assert.equal(await summary.isVisible(), cited);
+  if (cited) {
+    await summary.click();
+    assert.ok(await notes.locator("#sources button").first().isVisible());
+    await summary.click();
+  }
   const slide = await student.locator("#page").boundingBox();
   const note = await notes.locator("#note").boundingBox();
   assert.ok(layout === "one-screen" ? slide.y + slide.height <= note.y : note.x + note.width <= slide.x);
-  return { student, notes, expected };
+  return { student, notes, expected, language };
 }
 
 async function checkDeck(session, unit, capture) {
-  const { student, notes, expected } = session;
+  const { student, notes, expected, language } = session;
   for (let number = 1; number <= expected.length; number++) {
     if (number > 1) {
       await notes.evaluate(() => document.getElementById("next").click());
-      await checkSlide(student, notes, expected, number);
+      await checkSlide(student, notes, expected, language, number);
     }
     const status = await notes.evaluate(() => {
       const cue = document.querySelector("#checkpoint");
@@ -91,7 +101,7 @@ async function checkDeck(session, unit, capture) {
       }
       return cue.textContent;
     });
-    assert.equal(status, expectedWarning(unit, number));
+    assert.equal(status, expectedWarning(unit, number, language));
     if (capture && number === unit.demo.triggerSlide - 5) await capture();
   }
   return expected.length;
@@ -106,7 +116,7 @@ async function run(language, layout) {
     "--skip-welcome", "--skip-release-notes", "--disable-updates",
     "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
     "--extensionDevelopmentPath=" + path.join(__dirname, "smoke-host")], {
-    env: { ...process.env, PRESENTER_MANIFEST: manifest, PRESENTER_VERSION: version },
+    env: { ...process.env, ...(live ? { INF1099_REVIEW: "1", INF1099_REVIEW_EDITOR: path.join(work, "editor") } : {}), PRESENTER_MANIFEST: manifest, PRESENTER_VERSION: version },
     stdio: ["ignore", "ignore", "pipe"],
   });
   let logs = "", browser, page;
@@ -130,23 +140,36 @@ async function run(language, layout) {
     await assertUprightCover(student);
     assert.equal(await notes.locator("#demo-content").isVisible(), false);
     await notes.click("#next");
-    await checkSlide(student, notes, expected, 2);
+    await checkSlide(student, notes, expected, language, 2);
     // Make the host deliver several messages while a page can still be painting.
     await notes.evaluate(() => {
       for (let i = 0; i < 6; i++) document.getElementById("next").click();
       for (let i = 0; i < 3; i++) document.getElementById("previous").click();
     });
-    await checkSlide(student, notes, expected, 5);
+    await checkSlide(student, notes, expected, language, 5);
     for (let n = 4; n >= 2; n--) {
       await notes.click("#previous");
-      await checkSlide(student, notes, expected, n);
+      await checkSlide(student, notes, expected, language, n);
     }
     await notes.click("#previous");
-    await checkSlide(student, notes, expected, 1);
+    await checkSlide(student, notes, expected, language, 1);
     await assertUprightCover(student);
     const capture = path.join(work, "Week-01-" + language + "-" + layout + ".png");
     await page.screenshot({ path: capture, scale: "css" });
     console.log("Verified", version, language, layout, "1 → 2 → burst → 5 → 4 → 3 → 2 → 1", capture);
+    if (live) {
+      await notes.click("#demo-toggle");
+      await notes.click('[data-phase="prepare"]');
+      await page.locator(".part.panel .xterm:visible").first().waitFor({ state: "visible", timeout: 30000 });
+      await notes.waitForFunction(() => /complete|failed/.test(document.querySelector("#demo-status").textContent),
+        null, { timeout: 300000 });
+      const output = await notes.locator("#demo-output").textContent();
+      await page.screenshot({ path: path.join(work, "Terminal.png"), scale: "css" });
+      assert.equal(await notes.locator("#demo-status").textContent(), "prepare complete", output.slice(-600));
+      assert.match(output, /READY .*Week 01 SQL attached to PostgreSQL/);
+      console.log("Verified live DBeaver preparation through the installed VSIX", path.join(work, "editor"));
+      return;
+    }
     if (exhaustive) {
       let count = 0;
       for (const [key, unit] of Object.entries(units)) {
@@ -170,6 +193,7 @@ async function run(language, layout) {
 async function main() {
   console.log("Test profile and screenshots", work);
   await run("en", "one-screen");
+  if (live) return;
   await run("fr", "two-screen");
   if (exhaustive) {
     await run("fr", "one-screen");

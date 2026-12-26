@@ -77,6 +77,9 @@ class MockTerminal {
     this.name = options.name;
     this.pty = options.pty;
     this.showCount = 0;
+    this.output = "";
+    this.pty.onDidWrite(text => { this.output += text; });
+    queueMicrotask(() => this.pty.open());
   }
 
   show() {
@@ -105,6 +108,7 @@ function createMockVscode() {
     layoutCommands: [],
     panels: [],
     terminals: [],
+    opened: [],
     spawned: [],
     errors: [],
     providers: new Map(),
@@ -112,7 +116,9 @@ function createMockVscode() {
 
   const vscode = {
     EventEmitter,
+    env: { openExternal: uri => state.opened.push(uri) },
     Uri: {
+      parse: value => value,
       file: (fsPath) => ({ fsPath: path.resolve(fsPath), toString: () => path.resolve(fsPath) }),
     },
     ViewColumn: { One: 1, Two: 2 },

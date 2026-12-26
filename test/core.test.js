@@ -9,6 +9,7 @@ const {
   escapeHtml,
   extractNotesBySlide,
   extractSpeakerNotes,
+  extractReferencesBySlide,
   parseCourseCoordinate,
   resolveCommand,
   resolveCourseLayout,
@@ -214,4 +215,23 @@ test("buildDemoInstructions explains a demo to the instructor", () => {
   }, "darwin");
   assert.match(lines.join("\n"), /Docker Desktop/);
   assert.match(lines.join("\n"), /python3 bootstrap.py/);
+});
+
+test("only explicit HTTPS citations in instructor notes can be opened", () => {
+  const md = `[not a reference](https://example.com)
+<!--
+Speaker notes (fr):
+Identifier le rôle.
+Tester la lecture.
+
+Sources:
+[Documentation](https://www.postgresql.org/docs/16/)
+[Local](file:///etc/hosts)
+[Injected](command:Example)
+[Invalid](https://)
+[Credentials](https://a:b@example.org)
+-->`;
+  assert.deepEqual(extractNotesBySlide(md), ["Identifier le rôle.\nTester la lecture."]);
+  assert.deepEqual(extractReferencesBySlide(md), [[{ title: "Documentation", url: "https://www.postgresql.org/docs/16/" }]]);
+  assert.deepEqual(extractReferencesBySlide(instructorDeck), [[], []]);
 });

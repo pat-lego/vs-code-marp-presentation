@@ -3,7 +3,7 @@
 This VS Code extension provides a reusable presenter workflow for database and technical courses:
 
 - the student-facing view embeds a PDF generated from the English or French Marp deck;
-- the instructor view shows English-only speaker notes from a separate instructor Marp deck;
+- the instructor view shows speaker notes in the selected language from a separate instructor Marp deck;
 - Previous, Next, the arrow keys and the space bar move both views to the same slide;
 - the instructor notes are HTML comments, so they do not appear in the student PDF.
 - a course manifest lets the instructor select a week from a friendly course/week/language picker;
@@ -21,7 +21,7 @@ The coordinate syntax is a deep-link and automation interface, not the normal cl
 3. Choose **Choose cloned courses folder** and select the repository root.
 4. Select the class week and presentation language, then choose **Start class**.
 5. Review the objective and resource card. It explicitly marks Presentation, Lab, Quiz and Demo as available or not applicable.
-6. Choose **Present**. The student PDF and English instructor notes open in the selected layout.
+6. Choose **Present**. The student PDF and localized instructor notes open in the selected layout.
 7. Use **Previous** and **Next** or the arrow keys in Instructor Notes. Space advances when focus is on the note. **Demo tools** sits below the current note. A bold reminder above your notes counts down from **Demo in 5 slides** to **Demo in 1 slide**. On arrival you see **Demo checkpoint**. The reminder follows your position when you move backward or skip ahead. Students never see it.
 8. At the checkpoint, pause and use the demo controls. **Prepare environment** opens a visible integrated terminal and runs the managed setup while the notes view shows the Mermaid architecture and talk track.
 
@@ -35,7 +35,7 @@ The demo controls are deliberately explicit:
 
 If Docker is not installed or the daemon is not running, the terminal and VS Code error message say what to fix. If a required port is occupied by an unrelated process, the setup stops before changing anything and names the conflicting port. The plugin never runs manifest commands through a shell and never stops arbitrary Docker containers.
 
-The notes view includes the demo description, requirements, a simple visual preview plus the original Mermaid source, and an English talk track for the time while containers start. The instructor remains in control of the explanation; the extension keeps the delivery sequence and demo state visible.
+The notes view includes the demo description, requirements, a simple visual preview plus the original Mermaid source, and a localized talk track for the time while containers start. The instructor remains in control of the explanation; the extension keeps the delivery sequence and demo state visible.
 
 ### Screen layout
 
@@ -79,7 +79,7 @@ The extension supports `course:week`, `course:week-03`, and an optional language
 
 The manifest's `layout` object gives the extension the audience-first roots: `teacher/` for instructor-only content, `student/` for student-facing content including `student/pdf/`, and `tooling/` for portable demos and scripts. Resource paths remain explicit, so the extension can also support a course with different folder names by reading its `layout` values.
 
-Open the Course Presenter icon in the Activity Bar and use the week picker described above. The sidebar shows the weekly objective and whether Presentation, Lab, Quiz and Demo are available. The Presentation button opens the synchronized PDF and English notes views. The Demo button starts the presentation and the prepare phase in the visible Course demo terminal.
+Open the Course Presenter icon in the Activity Bar and use the week picker described above. The sidebar shows the weekly objective and whether Presentation, Lab, Quiz and Demo are available. The Presentation button opens the synchronized PDF and localized notes views. The Demo button starts the presentation and the prepare phase in the visible Course demo terminal.
 
 The same flow is available from `Marp Presentation: Present Course Coordinate` in the Command Palette.
 
@@ -163,9 +163,24 @@ Each slide should contain an HTML comment like this after its visible content:
 
 ```markdown
 <!--
-Speaker notes (English only):
-Explain the main point and ask students to connect it to the demonstration.
+Speaker notes (en):
+Identify the active database and login.
+Run SELECT current_database(), current_user.
+Do both values match the connection?
+
+Sources:
+[DBeaver · SQL editor](https://dbeaver.com/docs/dbeaver/SQL-Editor/)
 -->
 ```
 
 The course repository contains generated instructor decks under `teacher/source/en/.../instructor/` and `teacher/source/fr/.../instructeur/`. Student decks remain under `student/source/en/` and `student/source/fr/`, and rendered student PDFs remain under `student/pdf/`; none contain speaker notes.
+
+French decks use `Speaker notes (fr):`. Older `Speaker notes (English only):` comments still work. **Sources** opens the current slide’s private HTTPS references and automatically closes on navigation. Student PDFs never receive the instructor Markdown.
+
+## INF1099 classroom launch
+
+Choose a week and **Start demo**. From an open presentation use **Demo tools → Prepare and open DBeaver**. Leave Docker running and install DBeaver Desktop and Python 3 before class. The integrated terminal runs each manifest command in sequence. Wait for **READY** and **PREPARE complete**. A failed command stops the sequence and leaves its output visible.
+
+Use **Execute SQL Script** in the selected PostgreSQL tab when ready. Weekly scripts are opened without being executed. Switch to the configured MySQL connection for comparison. **Run demo** runs the native checks, including MongoDB, in the terminal. **Present** alone opens the slides and notes. Set `demo.translations.fr` with `title`, `description` and `talkTrack` to localize the demo without changing any commands. Other courses can add their own editor launcher after database readiness in `demo.phases.prepare`.
+
+The optional macOS integration test `npm run test:vscode -- --live-demo` starts the review Compose project, clicks Prepare in an isolated VS Code profile and checks the terminal and editor status. Close the test DBeaver window and run `INF1099_REVIEW=1 python3 tooling/bootstrap.py cleanup` from INF1099 afterward.

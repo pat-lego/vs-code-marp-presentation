@@ -8,6 +8,7 @@ const {
   buildEventWarnings,
   clampSlideIndex,
   extractNotesBySlide,
+  extractReferencesBySlide,
   resolveCourseCoordinate,
   resolveDemoPlan,
   resolveManifestPath,
@@ -62,10 +63,11 @@ function presentationHtml(pdfPath, expectedPages = null) {
 
 function notesHtml(webview, notesForSlides, context) {
   const token = nonce();
+  const fr = context.language === "fr";
   const serializedNotes = JSON.stringify(notesForSlides).replaceAll("<", "\\u003c");
   const serializedContext = JSON.stringify(context).replaceAll("<", "\\u003c");
   return `<!doctype html>
-<html lang="en">
+<html lang="${fr ? "fr" : "en"}">
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${token}';">
@@ -82,7 +84,10 @@ function notesHtml(webview, notesForSlides, context) {
     #progress-fill { height: 100%; background: var(--vscode-progressBar-background); }
     #note { white-space: pre-wrap; font-size: 15px; line-height: 1.48; }
     #note::first-line { font-weight: 650; }
-    #demo { margin-top: 10px; }
+    #sources { margin: 4px 0 0; font-size: 12px; }
+    #sources button { color: var(--vscode-textLink-foreground); background: transparent; text-align: left; padding: 3px 8px; }
+    #sources button:hover { text-decoration: underline; }
+    #demo { margin-top: 6px; }
     .demo-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
     #checkpoint { display: block; margin-bottom: 4px; color: var(--vscode-editorWarning-foreground, currentColor); font-weight: 700; font-variant-numeric: tabular-nums; white-space: pre-wrap; }
     #demo-status, #demo-description, #demo-requirements, #demo-meta { color: var(--vscode-descriptionForeground); }
@@ -115,14 +120,15 @@ function notesHtml(webview, notesForSlides, context) {
   <div class="slide-header">
     <span id="progress"></span>
     <nav class="controls" aria-label="Slides">
-      <button id="previous" class="secondary" aria-label="Previous slide">← Previous</button>
-      <button id="next" aria-label="Next slide">Next →</button>
+      <button id="previous" class="secondary" aria-label="${fr ? "Diapositive précédente" : "Previous slide"}">← ${fr ? "Précédente" : "Previous"}</button>
+      <button id="next" aria-label="${fr ? "Diapositive suivante" : "Next slide"}">${fr ? "Suivante" : "Next"} →</button>
     </nav>
   </div>
   <div class="progress-track"><div id="progress-fill"></div></div>
   <section id="note-card" aria-label="Speaker notes">
     <strong id="checkpoint" role="status" aria-atomic="true" hidden></strong>
     <div id="note" aria-live="polite"></div>
+    <details id="sources" hidden><summary></summary><div></div></details>
   </section>
   <div id="demo">
     <div class="demo-header">
@@ -142,8 +148,8 @@ function notesHtml(webview, notesForSlides, context) {
         <button data-phase="cleanup" class="secondary">Clean up</button>
       </div>
       <div id="diagram-visual"></div>
-      <details><summary>Mermaid source</summary><pre id="diagram"></pre></details>
-      <details><summary>Talk track while services start</summary><div id="talk-track"></div></details>
+      <details><summary>${fr ? 'Code Mermaid' : 'Mermaid source'}</summary><pre id="diagram"></pre></details>
+      <details><summary>${fr ? 'Pendant le démarrage' : 'Talk track while services start'}</summary><div id="talk-track"></div></details>
       <pre id="demo-output" hidden></pre>
     </div>
   </div>
@@ -170,10 +176,26 @@ function notesHtml(webview, notesForSlides, context) {
     const progress = document.getElementById('progress');
     const progressFill = document.getElementById('progress-fill');
     const note = document.getElementById('note');
+    const fr = context.language === 'fr';
+    function showSources() {
+      const details = document.getElementById('sources');
+      const items = context.references[index] || [];
+      details.hidden = !items.length;
+      details.open = false;
+      details.querySelector('summary').textContent = 'Sources (' + items.length + ')';
+      const buttons = items.map((item, source) => {
+        const link = document.createElement('button');
+        link.textContent = item.title + ' ↗';
+        link.title = item.url;
+        link.addEventListener('click', () => vscode.postMessage({ type: 'openSource', index, source }));
+        return link;
+      });
+      details.querySelector('div').replaceChildren(...buttons);
+    }
     function setDemoExpanded(expanded) {
       demoContent.hidden = !expanded;
       demoToggle.setAttribute('aria-expanded', String(expanded));
-      demoToggle.textContent = expanded ? 'Hide demo tools' : 'Demo tools';
+      demoToggle.textContent = fr ? (expanded ? 'Masquer les outils' : 'Outils de démo') : (expanded ? 'Hide demo tools' : 'Demo tools');
     }
     demoToggle.addEventListener('click', () => setDemoExpanded(demoContent.hidden));
     progress.title = context.header || 'Direct presentation';
@@ -219,13 +241,20 @@ function notesHtml(webview, notesForSlides, context) {
     if (!demoPlan) {
       demo.remove();
     } else {
+      setDemoExpanded(false);
+      const editor = demoPlan.phases.prepare.some(step => step.args.some(arg => typeof arg === 'string' && arg.endsWith('dbeaver.py')));
+      if (fr) {
+        const names = { preflight: 'Vérifier les prérequis', prepare: 'Préparer', run: 'Lancer la démo', verify: 'Vérifier la démo', cleanup: 'Arrêter les services' };
+        for (const button of document.querySelectorAll('[data-phase]')) button.textContent = names[button.dataset.phase];
+      }
+      if (editor) document.querySelector('[data-phase="prepare"]').textContent = fr ? 'Préparer et ouvrir DBeaver' : 'Prepare and open DBeaver';
       demoTitle.textContent = demoPlan.title || 'Classroom demo';
       demoDescription.textContent = demoPlan.description || '';
       demoRequirements.textContent = demoPlan.requirements && demoPlan.requirements.length
-        ? 'Required: ' + demoPlan.requirements.join(', ')
+        ? (fr ? 'Prérequis · ' : 'Required · ') + demoPlan.requirements.join(', ')
         : 'Required services are defined by the demo preflight.';
       const duration = demoPlan.durationMinutes ? demoPlan.durationMinutes + ' minute' + (demoPlan.durationMinutes === 1 ? '' : 's') : '';
-      const ownership = demoPlan.managedProject ? 'Managed project: ' + demoPlan.managedProject : '';
+      const ownership = demoPlan.managedProject ? (fr ? 'Projet · ' : 'Managed project · ') + demoPlan.managedProject : '';
       demoMeta.textContent = [duration, ownership].filter(Boolean).join(' · ');
       diagram.textContent = demoPlan.diagramSource || 'No Mermaid diagram has been configured.';
       renderMermaidFlow(demoPlan.diagramSource || '');
@@ -250,7 +279,8 @@ function notesHtml(webview, notesForSlides, context) {
       document.getElementById('previous').disabled = index === 0;
       document.getElementById('next').disabled = index === notes.length - 1;
       document.documentElement.scrollTop = 0;
-      progress.textContent = 'Slide ' + (index + 1) + ' of ' + notes.length;
+      progress.textContent = (fr ? 'Diapositive ' : 'Slide ') + (index + 1) + (fr ? ' sur ' : ' of ') + notes.length;
+      showSources();
       progressFill.style.width = (((index + 1) / notes.length) * 100) + '%';
       note.textContent = notes[index] || 'No speaker note was found for this slide.';
       renderCheckpoint(index + 1);
@@ -644,12 +674,18 @@ function ensureDemoTerminal() {
     session.demoTerminal.terminal.show(true);
     return session.demoTerminal;
   }
+  const current = session;
   const writer = new vscode.EventEmitter();
+  let pending = [];
   let activeChild;
   const pty = {
     onDidWrite: writer.event,
-    open: () => {},
+    open: () => {
+      for (const text of pending || []) writer.fire(text);
+      pending = null;
+    },
     close: () => {
+      if (current.demoTerminal?.terminal === terminal) current.demoTerminal = undefined;
       if (activeChild) activeChild.kill();
     },
     handleInput: (data) => {
@@ -662,7 +698,7 @@ function ensureDemoTerminal() {
   });
   session.demoTerminal = {
     terminal,
-    write: (value) => writer.fire(terminalText(value)),
+    write: (value) => pending ? pending.push(terminalText(value)) : writer.fire(terminalText(value)),
     setChild: (child) => { activeChild = child; },
     clearChild: () => { activeChild = undefined; },
   };
@@ -675,6 +711,7 @@ function formatCommand(step) {
 }
 
 function runCommand(step, cwd, terminalState) {
+  const current = session;
   return new Promise((resolve, reject) => {
     terminalState.write(`\n$ ${formatCommand(step)}\n`);
     sendDemoMessage({ type: "demoOutput", text: `\n$ ${formatCommand(step)}\n` });
@@ -683,7 +720,7 @@ function runCommand(step, cwd, terminalState) {
     const forward = (chunk) => {
       const text = String(chunk);
       terminalState.write(text);
-      sendDemoMessage({ type: "demoOutput", text });
+      if (session === current) sendDemoMessage({ type: "demoOutput", text });
     };
     child.stdout.on("data", forward);
     child.stderr.on("data", forward);
@@ -705,23 +742,28 @@ async function runDemoPhase(phase) {
   const plan = resolveDemoPlan(session.resolved.demo, process.platform);
   const steps = plan ? plan.phases[phase] || [] : [];
   if (!steps.length) return;
-  session.demoRunning = true;
+  const current = session;
+  current.demoRunning = true;
   const terminalState = ensureDemoTerminal();
   sendDemoMessage({ type: "demoStatus", running: true, label: `${phase} running in the VS Code terminal...` });
   terminalState.write(`\n=== ${phase.toUpperCase()} · ${plan.title} ===\n`);
   try {
     for (const step of steps) {
-      await runCommand(step, session.manifestRoot, terminalState);
+      if (session !== current || current.demoTerminal !== terminalState) return;
+      terminalState.write(step.label + "\n");
+      await runCommand(step, current.manifestRoot, terminalState);
+      if (session !== current) return;
     }
     terminalState.write(`\n=== ${phase.toUpperCase()} complete ===\n`);
     sendDemoMessage({ type: "demoStatus", running: false, label: `${phase} complete` });
   } catch (error) {
+    if (session !== current) return;
     terminalState.write(`\nFAILED: ${error.message}\n`);
     sendDemoMessage({ type: "demoOutput", text: `\nFAILED: ${error.message}\n` });
     sendDemoMessage({ type: "demoStatus", running: false, label: `${phase} failed — see terminal` });
     vscode.window.showErrorMessage(`${phase} failed: ${error.message}. See the Course demo terminal.`);
   } finally {
-    session.demoRunning = false;
+    current.demoRunning = false;
   }
 }
 
@@ -732,14 +774,18 @@ function runDemo() {
 function closeSession(current = session) {
   if (!current) return;
   if (session === current) session = undefined;
+  current.demoTerminal?.terminal.dispose?.();
   if (current.presentationPanel) current.presentationPanel.dispose();
   if (current.notesPanel) current.notesPanel.dispose();
 }
 
 async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, manifestRoot, layout = "two-screen" }) {
-  let notes;
+  let notes, references, language;
   try {
-    notes = extractNotesBySlide(fs.readFileSync(instructorPath, "utf8"));
+    const markdown = fs.readFileSync(instructorPath, "utf8");
+    notes = extractNotesBySlide(markdown);
+    references = extractReferencesBySlide(markdown);
+    language = resolved?.language || (/Speaker notes \(fr\):/i.test(markdown) ? "fr" : "en");
   } catch (error) {
     vscode.window.showErrorMessage(`Could not read instructor deck: ${error.message}`);
     return;
@@ -807,11 +853,16 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
   session.notesPanel.webview.html = notesHtml(session.notesPanel.webview, notes, {
     header,
     demoPlan,
-    warnings: buildEventWarnings(demoPlan, resolved?.events, notes.length),
+    references, language,
+    warnings: buildEventWarnings(demoPlan, resolved?.events, notes.length, language),
   });
   session.notesPanel.webview.onDidReceiveMessage((message) => {
     if (session !== current) return;
     if (message && message.type === "setIndex") updateViews(message.index);
+    if (message?.type === "openSource" && message.index === current.currentIndex && Number.isInteger(message.source)) {
+      const item = references[current.currentIndex]?.[message.source];
+      if (item) return vscode.env.openExternal(vscode.Uri.parse(item.url));
+    }
     if (message && message.type === "runDemoPhase") runDemoPhase(message.phase);
   });
   session.notesPanel.onDidDispose(() => {

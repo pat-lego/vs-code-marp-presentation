@@ -176,7 +176,7 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
           nextPosition ??= state.nav;
           assert.deepEqual(state.nav, nextPosition, label);
           const distance = unit.demo?.triggerSlide - index - 1;
-          assert.equal(state.warning, expectedWarning(unit, index + 1), label);
+          assert.equal(state.warning, expectedWarning(unit, index + 1, language), label);
           assert.ok(state.cueFits, label);
           assert.equal(state.demo, distance === 0, label);
           if (index > 0) {

@@ -6,7 +6,6 @@ const { spawn } = require("node:child_process");
 const vscode = require("vscode");
 const {
   clampSlideIndex,
-  escapeHtml,
   extractNotesBySlide,
   resolveCourseCoordinate,
   resolveDemoPlan,
@@ -14,39 +13,34 @@ const {
   resolvePresentationLayout,
 } = require("./core");
 
+const { startStudentRenderer } = require("./student-renderer");
+
 let session;
 
 function nonce() {
   return Math.random().toString(36).slice(2);
 }
 
-function makeWebviewUri(webview, filePath) {
-  return webview.asWebviewUri(vscode.Uri.file(filePath)).toString();
-}
-
-function makePdfUri(webview, pdfPath) {
-  return makeWebviewUri(webview, pdfPath);
-}
-
-function presentationHtml(webview, pdfPath) {
-  // Inline the renderer and PDF bytes. VS Code webviews do not consistently
-  // fetch extension-resource URLs from PDF.js across Electron versions.
+function presentationHtml(pdfPath, expectedPages = null) {
+  // A worker bootstrapped with importScripts across webview origins can stall
+  // in Electron. Supply both halves of PDF.js directly from the installed VSIX.
   const pdfJsSource = fs.readFileSync(path.join(__dirname, "../media/pdfjs/pdf.min.js"), "utf8")
     .replaceAll("</script", "<\\/script");
   const pdfBase64 = fs.readFileSync(pdfPath).toString("base64");
-  const pdfWorkerUri = makeWebviewUri(webview, path.join(__dirname, "../media/pdfjs/pdf.worker.min.js"));
+  const worker = fs.readFileSync(path.join(__dirname, "../media/pdfjs/pdf.worker.min.js"), "base64");
   const token = nonce();
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${token}' ${webview.cspSource}; connect-src ${webview.cspSource}; worker-src ${webview.cspSource} blob:; img-src data: ${webview.cspSource};">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${token}'; worker-src blob:; font-src data: blob:; img-src data: blob:;">
   <style>
     :root { color-scheme: light dark; }
-    html, body { width: 100%; height: 100%; margin: 0; background: #202020; color: #f5f5f5; font: 14px system-ui, -apple-system, sans-serif; }
-    body { display: grid; place-items: center; overflow: hidden; }
+    html, body { width: 100%; height: 100%; margin: 0; padding: 0; box-sizing: border-box; background: #202020; color: #f5f5f5; font: 14px system-ui, -apple-system, sans-serif; }
+    body { overflow: hidden; }
+    [hidden] { display: none !important; }
     #viewer { width: 100%; height: 100%; display: grid; place-items: center; position: relative; }
-    #page { display: block; max-width: calc(100% - 32px); max-height: calc(100% - 32px); box-shadow: 0 8px 36px rgba(0, 0, 0, .35); background: white; }
+    #page { display: block; position: absolute; object-fit: contain; max-width: calc(100% - 24px); max-height: calc(100% - 24px); box-shadow: 0 8px 36px rgba(0, 0, 0, .35); background: white; }
     #loading, #error { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; color: #d8d8d8; }
     #error { color: #ffb4ab; white-space: pre-wrap; }
   </style>
@@ -57,82 +51,9 @@ function presentationHtml(webview, pdfPath) {
     <div id="error" hidden></div>
     <canvas id="page" hidden></canvas>
   </main>
-  <script nonce="${token}">
-    window.__coursePresenterPdf = {
-      loading: document.getElementById('loading'),
-      error: document.getElementById('error'),
-      showError(message) {
-        this.loading.hidden = true;
-        document.getElementById('page').hidden = true;
-        this.error.hidden = false;
-        this.error.textContent = 'Student PDF could not be rendered.\\n\\n' + message;
-      },
-      booted: false,
-    };
-    window.__coursePresenterPdf.timeout = window.setTimeout(() => {
-      if (!window.__coursePresenterPdf.booted) window.__coursePresenterPdf.showError('The PDF renderer did not initialize. Reload the Course Presenter window.');
-    }, 8000);
-    window.addEventListener('error', (event) => {
-      if (!window.__coursePresenterPdf.booted && event.message) window.__coursePresenterPdf.showError(event.message);
-    });
-    window.addEventListener('unhandledrejection', (event) => {
-      if (!window.__coursePresenterPdf.booted) window.__coursePresenterPdf.showError(event.reason?.message || String(event.reason));
-    });
-  </script>
   <script nonce="${token}">${pdfJsSource}</script>
   <script nonce="${token}">
-    (() => {
-    const boot = window.__coursePresenterPdf;
-    try {
-    const pdfjsLib = window.pdfjsLib;
-    if (!pdfjsLib) throw new Error('PDF.js browser bundle was not loaded.');
-    pdfjsLib.GlobalWorkerOptions.workerSrc = ${JSON.stringify(pdfWorkerUri)};
-    const pdfData = Uint8Array.from(atob(${JSON.stringify(pdfBase64)}), (character) => character.charCodeAt(0));
-    const viewer = document.getElementById('viewer');
-    const canvas = document.getElementById('page');
-    const loading = boot.loading;
-    const context = canvas.getContext('2d', { alpha: false });
-    let documentRef;
-    let renderId = 0;
-    let currentIndex = 0;
-    async function renderPage(index) {
-      if (!documentRef) return;
-      const pageNumber = Math.max(1, Math.min(Number(index) + 1, documentRef.numPages));
-      currentIndex = pageNumber - 1;
-      const requestId = ++renderId;
-      loading.hidden = false;
-      boot.error.hidden = true;
-      const page = await documentRef.getPage(pageNumber);
-      if (requestId !== renderId) return;
-      const baseViewport = page.getViewport({ scale: 1 });
-      const availableWidth = Math.max(320, viewer.clientWidth - 32);
-      const availableHeight = Math.max(240, viewer.clientHeight - 32);
-      const scale = Math.min(availableWidth / baseViewport.width, availableHeight / baseViewport.height);
-      const viewport = page.getViewport({ scale });
-      const deviceScale = Math.min(window.devicePixelRatio || 1, 2);
-      const renderViewport = page.getViewport({ scale: scale * deviceScale });
-      canvas.width = Math.floor(renderViewport.width);
-      canvas.height = Math.floor(renderViewport.height);
-      canvas.style.width = Math.floor(viewport.width) + 'px';
-      canvas.style.height = Math.floor(viewport.height) + 'px';
-      await page.render({ canvasContext: context, viewport: renderViewport }).promise;
-      if (requestId !== renderId) return;
-      canvas.hidden = false;
-      loading.hidden = true;
-    }
-    window.addEventListener('message', (event) => {
-      if (event.data && event.data.type === 'setPage') renderPage(event.data.index).catch((reason) => boot.showError(reason.message || String(reason)));
-    });
-    window.addEventListener('resize', () => renderPage(currentIndex).catch((reason) => boot.showError(reason.message || String(reason))));
-    boot.booted = true;
-    window.clearTimeout(boot.timeout);
-    pdfjsLib.getDocument({ data: pdfData }).promise
-      .then((loadedDocument) => { documentRef = loadedDocument; return renderPage(0); })
-      .catch((reason) => boot.showError(reason.message || String(reason)));
-    } catch (reason) {
-      boot.showError(reason.message || String(reason));
-    }
-    })();
+    (${startStudentRenderer.toString()})(${JSON.stringify(worker)}, ${JSON.stringify(pdfBase64)}, ${JSON.stringify(expectedPages)});
   </script>
 </body>
 </html>`;
@@ -149,33 +70,27 @@ function notesHtml(webview, notesForSlides, context) {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${token}';">
   <style>
     :root { color-scheme: light dark; }
-    body { font: 14px system-ui, -apple-system, sans-serif; padding: 1.5rem; line-height: 1.55; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
-    .shell { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; }
-    .eyebrow { color: var(--vscode-textLink-foreground); font-size: .72rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-    h1 { font-size: 1.45rem; line-height: 1.2; margin: .25rem 0 .3rem; }
-    h2 { font-size: .88rem; letter-spacing: .04em; margin: 0 0 .5rem; text-transform: uppercase; }
-    .subtle { color: var(--vscode-descriptionForeground); }
-    #metadata { margin: 0 0 1.4rem; color: var(--vscode-descriptionForeground); }
-    #demo, #note-card, #checkpoint { border: 1px solid var(--vscode-panel-border); border-radius: 12px; padding: .85rem 1rem; margin-bottom: .85rem; background: var(--vscode-sideBar-background); }
-    #demo { order: 6; border-left: 3px solid var(--vscode-charts-green); }
-    #checkpoint { order: 1; }
-    .slide-header { order: 2; }
-    .progress-track { order: 3; }
-    #note-card { order: 4; }
-    .controls { order: 5; }
-    .hint { order: 7; }
-    .demo-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    .demo-header h2 { margin: 0 0 .2rem; }
-    #demo-toggle { width: auto; min-height: 30px; padding: .35rem .7rem; font-size: .78rem; white-space: nowrap; }
-    #demo-content { margin-top: .85rem; }
-    #checkpoint { border-left: 3px solid var(--vscode-textLink-foreground); }
-    #checkpoint.upcoming { border-left-color: var(--vscode-charts-yellow); }
-    #checkpoint.checkpoint { border-left-color: var(--vscode-charts-green); }
-    #checkpoint.passed { border-left-color: var(--vscode-descriptionForeground); }
-    #checkpoint-label { font-weight: 800; }
-    #checkpoint-detail, #demo-description, #demo-requirements { color: var(--vscode-descriptionForeground); }
-    #demo-meta { color: var(--vscode-descriptionForeground); font-size: .82rem; margin-top: .35rem; }
-    #demo-lines { white-space: pre-wrap; color: var(--vscode-descriptionForeground); font-size: .88rem; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; padding: 0; font: 14px/1.45 var(--vscode-font-family, system-ui); color: var(--vscode-foreground); background: var(--vscode-editor-background); }
+    .shell { padding: 8px 14px; overflow-wrap: anywhere; }
+    .slide-header { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; background: var(--vscode-editor-background); z-index: 1; padding: 3px 0; }
+    #progress { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }
+    .controls { display: flex; gap: 6px; margin-left: auto; }
+    .progress-track { height: 2px; margin: 5px 0 10px; background: var(--vscode-panel-border); }
+    #progress-fill { height: 100%; background: var(--vscode-progressBar-background); }
+    #note { white-space: pre-wrap; font-size: 15px; line-height: 1.48; }
+    #note::first-line { font-weight: 650; }
+    #demo { margin-top: 10px; }
+    .demo-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+    #checkpoint { color: var(--vscode-editorWarning-foreground); font-weight: 600; }
+    #demo-status, #demo-description, #demo-requirements, #demo-meta { color: var(--vscode-descriptionForeground); }
+    #demo-content { margin-top: 8px; padding: 12px; border-radius: 7px; background: var(--vscode-sideBar-background); }
+    #demo-title { font-weight: 650; }
+    #demo-meta { font-size: 12px; }
+    button { padding: 5px 11px; font: 600 12px/1.45 var(--vscode-font-family, system-ui); cursor: pointer; border: 1px solid var(--vscode-button-border, transparent); border-radius: 5px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+    button:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
+    @media (max-width: 360px) { .shell { padding: 5px; } button { padding: 4px 6px; } }
     #demo-output { white-space: pre-wrap; overflow: auto; max-height: 14rem; font: .78rem ui-monospace, SFMono-Regular, monospace; background: var(--vscode-terminal-background); color: var(--vscode-terminal-foreground); border-radius: 5px; padding: .75rem; margin: .8rem 0 0; }
     #diagram { white-space: pre-wrap; overflow: auto; font: .76rem ui-monospace, SFMono-Regular, monospace; background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); border-radius: 5px; padding: .75rem; }
     #diagram-visual { display: grid; gap: .45rem; margin-top: .7rem; }
@@ -184,14 +99,6 @@ function notesHtml(webview, notesForSlides, context) {
     .diagram-node { border: 1px solid var(--vscode-textLink-foreground); border-radius: 6px; padding: .35rem .55rem; background: var(--vscode-editor-background); font-size: .82rem; }
     .diagram-arrow { color: var(--vscode-descriptionForeground); font-weight: 800; }
     #talk-track { white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
-    .slide-header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: .5rem; }
-    #progress { color: var(--vscode-descriptionForeground); font-size: .82rem; font-weight: 600; }
-    #demo-status { color: var(--vscode-charts-green); font-size: .78rem; font-weight: 600; }
-    .progress-track { height: 4px; overflow: hidden; border-radius: 99px; background: var(--vscode-progressBar-background); opacity: .35; margin-bottom: 1rem; }
-    #progress-fill { height: 100%; width: 0; background: var(--vscode-progressBar-background); transition: width .15s ease; }
-    #note { white-space: pre-wrap; border-left: 3px solid var(--vscode-textLink-foreground); padding: .9rem 1rem; min-height: 0; font-size: .98rem; }
-    .controls { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1rem; }
-    button { border: 1px solid var(--vscode-button-border, transparent); border-radius: 5px; padding: .5rem .9rem; color: var(--vscode-button-foreground); background: var(--vscode-button-background); cursor: pointer; font-weight: 600; }
     button:hover { background: var(--vscode-button-hoverBackground); }
     button.secondary { color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground); }
     button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
@@ -200,24 +107,27 @@ function notesHtml(webview, notesForSlides, context) {
     .phase-actions button { width: 100%; }
     details { margin-top: .85rem; }
     summary { cursor: pointer; color: var(--vscode-textLink-foreground); font-weight: 700; }
-    .hint { color: var(--vscode-descriptionForeground); font-size: .82rem; margin-top: 1rem; }
   </style>
 </head>
 <body>
 <main class="shell">
-  <div class="eyebrow">Course Presenter</div>
-  <h1>Instructor notes</h1>
-  <div id="metadata" class="subtle"></div>
-  <section id="checkpoint" hidden>
-    <div id="checkpoint-label"></div>
-    <div id="checkpoint-detail"></div>
-  </section>
+  <div class="slide-header">
+    <span id="progress"></span>
+    <nav class="controls" aria-label="Slides">
+      <button id="previous" class="secondary" aria-label="Previous slide">← Previous</button>
+      <button id="next" aria-label="Next slide">Next →</button>
+    </nav>
+  </div>
+  <div class="progress-track"><div id="progress-fill"></div></div>
+  <section id="note-card" aria-label="Speaker notes"><div id="note" aria-live="polite"></div></section>
   <div id="demo">
     <div class="demo-header">
-      <div><h2>Demo checkpoint</h2><div id="demo-title"></div></div>
-      <button id="demo-toggle" class="secondary" aria-expanded="false">Show controls</button>
+      <button id="demo-toggle" class="secondary" aria-controls="demo-content" aria-expanded="false">Demo tools</button>
+      <span id="checkpoint" role="status" hidden></span>
+      <span id="demo-status" role="status"></span>
     </div>
     <div id="demo-content" hidden>
+      <div id="demo-title"></div>
       <div id="demo-description"></div>
       <div id="demo-requirements"></div>
       <div id="demo-meta"></div>
@@ -228,31 +138,19 @@ function notesHtml(webview, notesForSlides, context) {
         <button data-phase="verify">Verify demo</button>
         <button data-phase="cleanup" class="secondary">Clean up</button>
       </div>
-      <span id="demo-status" class="subtle"></span>
       <div id="diagram-visual"></div>
       <details><summary>Mermaid source</summary><pre id="diagram"></pre></details>
       <details><summary>Talk track while services start</summary><div id="talk-track"></div></details>
       <pre id="demo-output" hidden></pre>
     </div>
   </div>
-  <div class="slide-header"><span id="progress"></span><span id="demo-status-inline" class="subtle"></span></div>
-  <div class="progress-track"><div id="progress-fill"></div></div>
-  <section id="note-card"><div id="note"></div></section>
-  <div class="controls">
-    <button id="previous" class="secondary">Previous slide</button>
-    <button id="next">Next slide</button>
-  </div>
-  <div class="hint">The PDF view follows this slide. Notes are English-only and are not part of the student deck.</div>
 </main>
   <script nonce="${token}">
     const notes = ${serializedNotes};
     const context = ${serializedContext};
     const vscode = acquireVsCodeApi();
     let index = 0;
-    const metadata = document.getElementById('metadata');
     const checkpoint = document.getElementById('checkpoint');
-    const checkpointLabel = document.getElementById('checkpoint-label');
-    const checkpointDetail = document.getElementById('checkpoint-detail');
     const demo = document.getElementById('demo');
     const demoContent = document.getElementById('demo-content');
     const demoToggle = document.getElementById('demo-toggle');
@@ -272,10 +170,10 @@ function notesHtml(webview, notesForSlides, context) {
     function setDemoExpanded(expanded) {
       demoContent.hidden = !expanded;
       demoToggle.setAttribute('aria-expanded', String(expanded));
-      demoToggle.textContent = expanded ? 'Hide controls' : 'Show controls';
+      demoToggle.textContent = expanded ? 'Hide demo tools' : 'Demo tools';
     }
     demoToggle.addEventListener('click', () => setDemoExpanded(demoContent.hidden));
-    metadata.textContent = context.header || 'Direct presentation';
+    progress.title = context.header || 'Direct presentation';
     function renderMermaidFlow(source) {
       const nodes = new Map();
       const edges = new Map();
@@ -337,21 +235,19 @@ function notesHtml(webview, notesForSlides, context) {
       }
     }
     function renderCheckpoint(slideNumber) {
-      if (!demoPlan || !demoPlan.triggerSlide) {
-        checkpoint.hidden = true;
-        return;
-      }
-      checkpoint.hidden = false;
-      const distance = demoPlan.triggerSlide - slideNumber;
-      checkpoint.className = distance > 0 ? 'upcoming' : (distance === 0 ? 'checkpoint' : 'passed');
-      checkpointLabel.textContent = distance > 0
-        ? 'Demo in ' + distance + ' slide' + (distance === 1 ? '' : 's')
-        : (distance === 0 ? 'Demo checkpoint — pause here' : 'Demo checkpoint passed');
-      checkpointDetail.textContent = demoPlan.title || 'Classroom demo';
-      if (distance === 0) setDemoExpanded(true);
+      if (!demoPlan) return;
+      const distance = demoPlan.triggerSlide ? demoPlan.triggerSlide - slideNumber : null;
+      checkpoint.hidden = distance !== 0 && distance !== 1;
+      checkpoint.textContent = distance === 1 ? 'Demo next slide' : distance === 0 ? 'Demo checkpoint' : '';
+      setDemoExpanded(distance === 0);
     }
     function render(nextIndex, notify = true) {
-      index = Math.max(0, Math.min(nextIndex, notes.length - 1));
+      const target = Math.max(0, Math.min(nextIndex, notes.length - 1));
+      if (progress.textContent && target === index) return;
+      index = target;
+      document.getElementById('previous').disabled = index === 0;
+      document.getElementById('next').disabled = index === notes.length - 1;
+      document.documentElement.scrollTop = 0;
       progress.textContent = 'Slide ' + (index + 1) + ' of ' + notes.length;
       progressFill.style.width = (((index + 1) / notes.length) * 100) + '%';
       note.textContent = notes[index] || 'No speaker note was found for this slide.';
@@ -361,6 +257,8 @@ function notesHtml(webview, notesForSlides, context) {
     document.getElementById('previous').addEventListener('click', () => render(index - 1));
     document.getElementById('next').addEventListener('click', () => render(index + 1));
     document.addEventListener('keydown', (event) => {
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
+      if (event.key === ' ' && event.target.closest?.('button, summary')) return;
       if (event.key === 'ArrowLeft') { event.preventDefault(); render(index - 1); }
       if (event.key === 'ArrowRight' || event.key === ' ') { event.preventDefault(); render(index + 1); }
     });
@@ -393,9 +291,6 @@ function updateViews(index) {
   session.currentIndex = clampSlideIndex(index, session.notes.length);
   if (session.presentationPanel) {
     session.presentationPanel.webview.postMessage({ type: "setPage", index: session.currentIndex });
-  }
-  if (session.notesPanel) {
-    session.notesPanel.webview.postMessage({ type: "setIndex", index: session.currentIndex });
   }
 }
 
@@ -832,10 +727,9 @@ function runDemo() {
   return runDemoPhase("run");
 }
 
-function closeSession() {
-  if (!session) return;
-  const current = session;
-  session = undefined;
+function closeSession(current = session) {
+  if (!current) return;
+  if (session === current) session = undefined;
   if (current.presentationPanel) current.presentationPanel.dispose();
   if (current.notesPanel) current.notesPanel.dispose();
 }
@@ -852,7 +746,6 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
     vscode.window.showErrorMessage("Every instructor slide must contain Marp speaker notes.");
     return;
   }
-  closeSession();
   const presentationLayout = resolvePresentationLayout(layout);
   try {
     await vscode.commands.executeCommand(
@@ -874,6 +767,7 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
       demoPlan.diagramSource = `Could not read Mermaid diagram: ${error.message}`;
     }
   }
+  const previous = session;
   session = {
     notes,
     resolved,
@@ -898,18 +792,30 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
     presentationLayout === "one-screen" ? vscode.ViewColumn.Two : vscode.ViewColumn.One,
     { enableScripts: true, retainContextWhenHidden: true },
   );
-  session.presentationPanel.webview.html = presentationHtml(session.presentationPanel.webview, pdfPath);
+  const current = session;
+  // VS Code removes empty editor groups asynchronously. Keep both populated
+  // while switching decks so a late close cannot undo the selected split.
+  if (previous) closeSession(previous);
+  current.presentationPanel.webview.onDidReceiveMessage((message) => {
+    if (session === current && message?.type === "viewerReady") {
+      current.presentationPanel?.webview.postMessage({ type: "setPage", index: current.currentIndex });
+    }
+  });
+  current.presentationPanel.webview.html = presentationHtml(pdfPath, notes.length);
   session.notesPanel.webview.html = notesHtml(session.notesPanel.webview, notes, {
     header,
     demoPlan,
   });
   session.notesPanel.webview.onDidReceiveMessage((message) => {
+    if (session !== current) return;
     if (message && message.type === "setIndex") updateViews(message.index);
     if (message && message.type === "runDemoPhase") runDemoPhase(message.phase);
   });
-  session.notesPanel.onDidDispose(() => closeSession());
+  session.notesPanel.onDidDispose(() => {
+    if (session === current) closeSession();
+  });
   session.presentationPanel.onDidDispose(() => {
-    if (session) session.presentationPanel = undefined;
+    if (session === current) current.presentationPanel = undefined;
   });
 }
 

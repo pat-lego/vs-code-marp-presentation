@@ -22,7 +22,8 @@ Every new feature must include tests before it is described as working.
 - VS Code boundary: use `test/support/mock-vscode.js` to mock panels, webviews, commands, editor columns, workspace state, terminals and errors. Do not require a real VS Code window for deterministic tests.
 - Webview behavior: execute generated instructor HTML with the JSDOM harness in `test/support/extension-harness.js`. Exercise real DOM events such as button clicks and host messages. Test that outbound messages occur exactly once and that host updates do not echo back.
 - PDF behavior: use PDF.js to load a real PDF document. Every student PDF in a course matrix must load and have the same page count as its instructor slide deck.
-- Student webview boot: test the exact generated presentation HTML contract, including the bundled PDF.js source, inline PDF bytes, an explicit vendored worker URL through GlobalWorkerOptions.workerSrc, canvas rendering, initialization timeout and visible error path. A mocked panel test alone is not evidence that the student presentation can leave its loading state.
+- Run the generated student webview in Chrome with the bundled PDF.js, explicit worker URL, real PDF bytes and actual canvas. Inspect pixels for upright orientation and complete coverage against a separately rendered reference. Interrupt the first paint at 2× scale, resize repeatedly and advance rapidly. Only the latest complete page may replace the visible canvas. Check that loading, error and successful display are mutually exclusive. A stubbed renderer or a page count cannot verify the displayed slide.
+- Exercise the packaged VSIX in an isolated VS Code profile. Open Week 1 through the sidebar and inspect both screenshots for complete, centered pages after rapid navigation. Switch weeks without closing VS Code. Verify the actual panel positions after each switch, since closing both old panels first can collapse a group. Record which layouts and devices were exercised.
 - Demo behavior: mock the child-process boundary and exercise every configured demo phase: `preflight`, `prepare`, `run`, `verify` and `cleanup`. Assert command routing, terminal status, output and failures without starting real Docker services in UI tests.
 - Packaging: inspect the VSIX contents and ensure all runtime assets, including `media/pdfjs/`, are included. The package command must run the complete test gate first.
 
@@ -44,10 +45,13 @@ Run these from the repository root:
 
 ```text
 npm run test:ui       # focused mocked VS Code and DOM tests
+npm run test:browser  # Chrome or CHROME_PATH and ../courses/INF1099
 npm test              # complete Node test suite
 npm run check         # source and bundled PDF.js syntax checks
 npm run test:all      # check plus complete test suite
 npm run package      # test:all, then build the VSIX
+npm run test:vscode  # installed VSIX, isolated macOS profile
+npm run test:vscode -- --all  # all INF1099 pages and week changes in VS Code
 ```
 
 Do not lower the matrix, skip failing tests, or replace an integration assertion with a string-only assertion without documenting why.
@@ -78,16 +82,12 @@ The sidebar is a professional instructor tool, not a default HTML form. Keep the
 - free of native white form controls in dark themes;
 - built from clear hierarchy, grouped cards and a single primary action;
 - accessible with visible focus states, semantic labels and reduced-motion support;
-- keeps the current slide note above optional demo controls; large demo runbooks must be collapsed until requested or until the configured checkpoint;
+- keep navigation fixed above the current note and verify both fit at 1096 × 240 CSS pixels. Keep demo details below the note and collapsed until requested or at the checkpoint. Warn one slide ahead only.
 - tested for its structural and CSS contracts whenever the UI changes.
 
 ### Instructor note contract
 
-Instructor notes are a quick speaking aid, not a second presentation. Each slide must have its own slide-specific note with no more than three content lines:
-
-1. Focus — the exact topic of this slide;
-2. Emphasize — one useful point taken from this slide;
-3. Ask, Check or Demo — one action tied to this slide.
+Give the instructor one concrete talking point and one question or action specific to the current slide. Keep it to two or three short lines. Show the exact Marp note from the selected instructor deck, with no repeated title, automatic prefix or countdown above it.
 
 Do not add generic session context, repeated transitions or a generic Demo line to every slide. Demo is allowed only when the slide itself is a demo checkpoint. Generated notes must be checked for non-empty content, English-only text, line count and duplicate slide notes.
 
@@ -105,6 +105,9 @@ Do not add generic session context, repeated transitions or a generic Demo line 
 ```text
 src/core.js                 # pure manifest, coordinate and demo logic
 src/extension.js            # VS Code activation, panels, terminal and webviews
+src/student-renderer.js     # student webview rendering and cancellation
+scripts/vscode-smoke.js     # installed extension test
+test/browser-renderer.test.js
 media/course-presenter.svg  # Activity Bar icon
 media/pdfjs/                # vendored runtime PDF.js modules and license
 test/core.test.js           # core behavior
@@ -125,7 +128,8 @@ Keep runtime assets inside the extension. Do not make the installed plugin depen
 npm install
 npm run test:all
 npm run package
-  code --install-extension vs-code-marp-presentation-0.4.1.vsix --force
+npm run test:vscode
+code --install-extension vs-code-marp-presentation-0.4.2.vsix --force
 ```
 
 The VSIX is a build artifact and is ignored by Git. Reload VS Code after replacing an installed build.

@@ -58,7 +58,7 @@ async function openCourseWeek(api, vscode, language, layout, weekKey) {
 }
 
 async function exerciseEverySlide(notesPanel, expectedNotes, label) {
-  const { dom, outbound } = executeNotesWebview(notesPanel);
+  const { dom, outbound } = executeNotesWebview(notesPanel, message => notesPanel.webview.receiveMessage(message));
   assert.equal(dom.window.document.querySelector("#progress").textContent, `Slide 1 of ${expectedNotes.length}`, `${label}: initial slide`);
   for (let index = 0; index < expectedNotes.length; index += 1) {
     assert.equal(dom.window.document.querySelector("#progress").textContent, `Slide ${index + 1} of ${expectedNotes.length}`, `${label}: progress ${index + 1}`);
@@ -89,6 +89,8 @@ async function exerciseDemoPhases(api, notesPanel, label) {
       if (message.type === "runDemoPhase") return notesPanel.webview.receiveMessage(message);
       return undefined;
     });
+    dom.window.document.querySelector("#demo-toggle").click();
+    assert.equal(dom.window.document.querySelector("#demo-content").hidden, false);
     const button = dom.window.document.querySelector(`[data-phase="${phase}"]`);
     assert.ok(button, `${label}: ${phase} button missing`);
     button.click();
@@ -104,7 +106,7 @@ async function exerciseDemoPhases(api, notesPanel, label) {
 test("INF1099 exhaustive UI validation covers every slide, language, layout and demo", { timeout: 120000 }, async () => {
   assert.equal(fs.existsSync(manifestPath), true, `Course manifest missing: ${manifestPath}`);
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  const { getDocument } = require("pdfjs-dist/legacy/build/pdf.js");
+  const { getDocument } = require("pdfjs-dist/build/pdf.js");
   const vscode = createMockVscode();
   const extension = loadExtensionWithMock(vscode, createSuccessfulSpawn(vscode.__state));
   const context = vscode.__createContext({
@@ -131,7 +133,6 @@ test("INF1099 exhaustive UI validation covers every slide, language, layout and 
       assert.ok(expectedNotes.length > 0, `${unitKey}/${language}: no slides`);
       const pdfDocument = await getDocument({
         data: new Uint8Array(fs.readFileSync(studentPdfPath)),
-        disableWorker: true,
       }).promise;
       assert.equal(pdfDocument.numPages, expectedNotes.length, `${unitKey}/${language}: PDF and instructor slide counts differ`);
       await pdfDocument.destroy();

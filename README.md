@@ -21,8 +21,8 @@ The coordinate syntax is a deep-link and automation interface, not the normal cl
 3. Choose **Choose cloned courses folder** and select the repository root.
 4. Select the class week and presentation language, then choose **Start class**.
 5. Review the objective and resource card. It explicitly marks Presentation, Lab, Quiz and Demo as available or not applicable.
-6. Choose **Present**. The student PDF opens in one editor column and English instructor notes open in another.
-7. Advance with the buttons, arrow keys or space bar. The notes view stays synchronized with the student PDF and shows a `Demo in N slides` warning before a configured checkpoint.
+6. Choose **Present**. The student PDF and English instructor notes open in the selected layout.
+7. Use **Previous** and **Next** or the arrow keys in Instructor Notes. Space advances when focus is on the note. **Demo tools** sits below the current note. **Demo next slide** appears one slide before the checkpoint.
 8. At the checkpoint, pause and use the demo controls. **Prepare environment** opens a visible integrated terminal and runs the managed setup while the notes view shows the Mermaid architecture and talk track.
 
 The demo controls are deliberately explicit:
@@ -124,7 +124,12 @@ npm run test:all
 npm run package
 ```
 
-`npm run package` runs `test:all` first. The test suite includes manifest/core unit tests, presenter contract checks, a mocked VS Code UI harness, one-screen and two-screen panel-placement tests, a DOM-level Next-slide synchronization test, PDF.js loading of a real PDF document, and syntax checks for the bundled PDF.js worker. The mock VS Code implementation is in `test/support/mock-vscode.js`; its fixture course is in `test/fixtures/course/`. This still does not emulate every Electron rendering detail, but it now catches the class workflow failures that ordinary unit tests cannot.
+`npm run package` runs `test:all` first. The full suite needs the sibling checkout `../courses/INF1099` and Google Chrome. Set `CHROME_PATH` to use a different Chromium executable. The installed extension runs offline without these development dependencies.
+
+- `npm run test:ui` checks navigation and panel placement with a mock VS Code host. The full suite also checks each demo phase with mocked processes.
+- `npm run test:browser` paints the student PDFs using the bundled PDF.js worker in Chrome. It checks visible notes, slide changes, the first slide's orientation, resize during rendering, rapid navigation and failed loads.
+- After packaging, run `npm run test:vscode` on macOS. The test installs the VSIX in a temporary profile, supplies the course folder, uses the real sidebar to present Week 1, and saves screenshots. It uses the standard VS Code installation in Applications. The two-screen check uses separate editor groups on the same display.
+- Run `npm run test:vscode -- --all` to switch weeks through the installed sidebar and check all slides, notes, demo warnings and panel positions for both languages and both layouts.
 
 To run it from VS Code:
 

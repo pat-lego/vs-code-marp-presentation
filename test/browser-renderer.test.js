@@ -1,0 +1,194 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const { extractNotesBySlide } = require("../src/core");
+const path = require("node:path");
+const { test, before, after } = require("node:test");
+const { chromium } = require("playwright-core");
+const { assertUprightCover } = require("./support/cover");
+const { createMockVscode } = require("./support/mock-vscode");
+const { loadExtensionWithMock } = require("./support/extension-harness");
+
+const root = path.resolve(__dirname, "../../courses/INF1099");
+const { units } = require(path.join(root, "course.json"));
+const origin = "http://127.0.0.1:8019";
+const extension = loadExtensionWithMock(createMockVscode());
+const pdf = path.join(root, units["week-01"].presentation.en.studentPdf);
+let browser;
+
+before(async () => {
+  browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath: process.env.CHROME_PATH }
+    : { channel: "chrome" });
+});
+after(async () => browser?.close());
+
+async function openViewer(t, html, deviceScaleFactor = 2) {
+  const page = await browser.newPage({ viewport: { width: 1096, height: 478 }, deviceScaleFactor });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
+  await page.route("**/*", route => {
+    const url = route.request().url();
+    if (url === origin + "/") return route.fulfill({ contentType: "text/html", body: typeof html === "function" ? html() : html });
+    return route.abort();
+  });
+  return page;
+}
+
+test("Week 1 EN survives resize and navigation during first paint at 2x", async t => {
+  const page = await openViewer(t, extension.__test.presentationHtml(pdf));
+  await page.addInitScript(() => {
+    // Recreate editor split and host events while a real PDF.js job owns its canvas.
+    const render = CanvasRenderingContext2D.prototype.fillRect;
+    CanvasRenderingContext2D.prototype.fillRect = function (...args) {
+      if (!window.interrupted && this.canvas.width > 500) {
+        window.interrupted = true;
+        queueMicrotask(() => {
+          for (const index of [3, 1, 0]) {
+            window.dispatchEvent(new MessageEvent("message", { data: { type: "setPage", index } }));
+            window.dispatchEvent(new Event("resize"));
+          }
+        });
+      }
+      return render.apply(this, args);
+    };
+  });
+  await page.goto(origin);
+  await waitForPage(page, 1);
+  assert.equal(await page.evaluate(() => window.interrupted), true);
+  assert.ok(page.workers().some(worker => worker.url().startsWith("blob:")));
+  await assertUprightCover(page);
+  for (const height of [270, 490, 180, 415, 310]) {
+    await page.setViewportSize({ width: 876, height });
+  }
+  await page.waitForFunction(() => Math.abs(document.querySelector("#page").height - 572) <= 1);
+  await waitForPage(page, 1);
+  await assertUprightCover(page);
+});
+
+async function waitForPage(page, number) {
+  await page.waitForFunction(n => !document.querySelector("#error").hidden ||
+    document.querySelector("#page").dataset.page === String(n), number, { timeout: 10000 });
+  const result = await page.evaluate(() => {
+    const canvas = document.querySelector("#page");
+    const visible = selector => document.querySelector(selector).getClientRects().length > 0;
+    const sample = document.createElement("canvas");
+    sample.width = 160;
+    sample.height = 90;
+    const ctx = sample.getContext("2d");
+    ctx.drawImage(canvas, 0, 0, sample.width, sample.height);
+    const values = ctx.getImageData(0, 0, sample.width, sample.height).data;
+    let paper = 0, ink = 0;
+    for (let i = 0; i < values.length; i += 4) {
+      if (values[i] > 240) paper++;
+      if (values[i] < 215) ink++;
+    }
+    return { error: document.querySelector("#error").textContent, visible: visible("#page"),
+      loading: visible("#loading"), failed: visible("#error"), number: Number(canvas.dataset.page),
+      content: paper > 100 && ink > 10 };
+  });
+  assert.deepEqual(result, { error: "", visible: true, loading: false, failed: false, number, content: true });
+}
+
+test("a failed document load displays one error without loading text or a canvas", async t => {
+  const page = await openViewer(t, extension.__test.presentationHtml(pdf, 1));
+  await page.goto(origin);
+  await page.locator("#error").waitFor({ state: "visible", timeout: 6000 });
+  assert.match(await page.locator("#error").textContent(), /different slide counts/);
+  assert.equal(await page.locator("#loading").isVisible(), false);
+  assert.equal(await page.locator("#page").isVisible(), false);
+});
+
+test("latest pre-load selection survives worker startup and burst navigation", async t => {
+  const page = await openViewer(t, extension.__test.presentationHtml(pdf));
+  await page.addInitScript(() => {
+    window.selectPage = index => window.dispatchEvent(new MessageEvent("message",
+      { data: { type: "setPage", index } }));
+    window.acquireVsCodeApi = () => ({ postMessage: msg => {
+      if (msg.type === "viewerReady") window.selectPage(3);
+    } });
+  });
+  await page.goto(origin);
+  await waitForPage(page, 4);
+  await page.evaluate(() => [5, 6, 8, 4, 7, 9, 2, 1].forEach(window.selectPage));
+  await waitForPage(page, 2);
+  await page.evaluate(() => window.selectPage(0));
+  await waitForPage(page, 1);
+  await assertUprightCover(page);
+});
+
+test("paint every INF1099 page and check matching visible notes in both layouts", { timeout: 300000 }, async t => {
+  const vscode = createMockVscode();
+  const plugin = loadExtensionWithMock(vscode);
+  t.after(() => plugin.deactivate());
+  const { courseProvider } = plugin.activate(vscode.__createContext({
+    "marpPresentation.courseManifest": path.join(root, "course.json"),
+  }));
+  let html;
+  const viewer = await openViewer(t, () => html, 1);
+  const notes = await browser.newPage();
+  t.after(() => notes.close());
+  await notes.addInitScript(() => {
+    window.acquireVsCodeApi = () => ({ postMessage: message => window.messages.push(message) });
+    window.messages = [];
+  });
+  let notesHtml;
+  await notes.route("**/*", route => route.fulfill({ contentType: "text/html", body: notesHtml }));
+  let sessions = 0, states = 0;
+  for (const [key, unit] of Object.entries(units)) {
+    for (const [language, deck] of Object.entries(unit.presentation)) {
+      const expected = extractNotesBySlide(fs.readFileSync(path.join(root, deck.instructorMarkdown), "utf8"));
+      for (const layout of ["one-screen", "two-screen"]) {
+        const stacked = layout === "one-screen";
+        await courseProvider.loadWeek(key.slice(-2), language, layout);
+        await courseProvider.presentCurrent();
+        const [studentPanel, notesPanel] = vscode.__state.panels.slice(-2);
+        html = studentPanel.webview.html;
+        notesHtml = notesPanel.webview.html;
+        await viewer.setViewportSize(stacked ? { width: 1096, height: 478 } : { width: 820, height: 680 });
+        await notes.setViewportSize(stacked ? { width: 1096, height: 240 } : { width: 480, height: 680 });
+        await Promise.all([viewer.goto(origin), notes.goto(origin)]);
+        let nextPosition;
+        for (let index = 0; index < expected.length; index++) {
+          const label = [key, language, layout, index + 1].join("/");
+          const state = await notes.evaluate(advance => {
+            const next = document.querySelector("#next");
+            if (advance) next.click();
+            const note = document.querySelector("#note");
+            const box = note.getBoundingClientRect();
+            const nav = next.getBoundingClientRect();
+            const checkpoint = document.querySelector("#checkpoint");
+            return { text: note.textContent, messages: window.messages.splice(0),
+              fits: box.top >= 0 && box.height > 0 && box.bottom <= innerHeight && nav.bottom <= innerHeight,
+              nav: [nav.left, nav.top], warning: !checkpoint || checkpoint.hidden ? "" : checkpoint.textContent,
+              demo: Boolean(document.querySelector("#demo-content")?.getClientRects().length) };
+          }, index > 0);
+          assert.equal(state.text, expected[index], label);
+          assert.ok(state.fits, label);
+          nextPosition ??= state.nav;
+          assert.deepEqual(state.nav, nextPosition, label);
+          const distance = unit.demo?.triggerSlide - index - 1;
+          assert.equal(state.warning, distance === 0 ? "Demo checkpoint" : distance === 1 ? "Demo next slide" : "", label);
+          assert.equal(state.demo, distance === 0, label);
+          if (index > 0) {
+            assert.deepEqual(state.messages, [{ type: "setIndex", index }], label);
+            await notesPanel.webview.receiveMessage(state.messages[0]);
+            const message = studentPanel.webview.messages.at(-1);
+            assert.deepEqual(message, { type: "setPage", index }, label);
+            await viewer.evaluate(data => window.dispatchEvent(new MessageEvent("message", { data })), message);
+          }
+          await waitForPage(viewer, index + 1);
+          if (key === "week-01" && !index && language === "en") await assertUprightCover(viewer);
+          states++;
+        }
+        sessions++;
+      }
+    }
+  }
+  console.log("Chromium rendered", states, "PDF pages with matching notes in", sessions, "sessions.");
+  assert.equal(sessions, 56);
+  assert.equal(states, 1240);
+});

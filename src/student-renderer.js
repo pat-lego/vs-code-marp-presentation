@@ -1,0 +1,118 @@
+"use strict";
+
+// Serialized into the student webview. Keep this function self-contained.
+function startStudentRenderer(encodedWorker, encodedPdf, expectedPages) {
+  const viewer = document.getElementById("viewer");
+  const loading = document.getElementById("loading");
+  const error = document.getElementById("error");
+  const vscode = window.acquireVsCodeApi?.();
+  let pdf;
+  let index = 0;
+  let revision = 0;
+  let rendering = false;
+  let activeTask;
+  let resizeTimer;
+  let timeout;
+
+  function showError(reason) {
+    clearTimeout(timeout);
+    loading.hidden = true;
+    document.getElementById("page").hidden = true;
+    error.textContent = "Student PDF could not be rendered.\n\n" + (reason.message || String(reason));
+    error.hidden = false;
+  }
+
+  function watchRender() {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => showError("Rendering timed out. Reopen the presentation."), 15000);
+  }
+
+  // Only one render may be in flight. Each job owns a fresh, detached canvas.
+  // Never resize or expose a surface while PDF.js is drawing into it.
+  async function drain() {
+    if (!pdf || rendering) return;
+    rendering = true;
+    try {
+      for (;;) {
+        const ticket = revision;
+        const number = Math.max(1, Math.min(index + 1, pdf.numPages));
+        try {
+          const page = await pdf.getPage(number);
+          if (ticket !== revision) continue;
+          const base = page.getViewport({ scale: 1 });
+          const scale = Math.min(Math.max(1, viewer.clientWidth - 24) / base.width,
+            Math.max(1, viewer.clientHeight - 24) / base.height);
+          const ratio = Math.min(window.devicePixelRatio || 1, 2);
+          const viewport = page.getViewport({ scale: scale * ratio });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          canvas.style.width = viewport.width / ratio + "px";
+          canvas.style.height = viewport.height / ratio + "px";
+          activeTask = page.render({ canvasContext: canvas.getContext("2d", { alpha: false }), viewport });
+          await activeTask.promise;
+          if (ticket !== revision) continue;
+          canvas.id = "page";
+          canvas.dataset.page = String(number);
+          canvas.setAttribute("aria-label", "Slide " + number + " of " + pdf.numPages);
+          document.getElementById("page").replaceWith(canvas);
+          loading.hidden = true;
+          error.hidden = true;
+          error.textContent = "";
+          clearTimeout(timeout);
+          return;
+        } catch (reason) {
+          if (ticket !== revision) continue;
+          showError(reason);
+          return;
+        } finally {
+          activeTask = undefined;
+        }
+      }
+    } finally {
+      rendering = false;
+    }
+  }
+
+  function requestRender() {
+    revision++;
+    if (!pdf) return;
+    activeTask?.cancel();
+    watchRender();
+    void drain();
+  }
+
+  window.addEventListener("message", ({ data }) => {
+    if (data?.type !== "setPage" || !Number.isInteger(data.index) || data.index === index) return;
+    index = data.index;
+    requestRender();
+  });
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(requestRender, 75);
+  });
+  // Replay the latest host selection even if notes were ready before this webview.
+  vscode?.postMessage({ type: "viewerReady" });
+
+  async function open() {
+    watchRender();
+    const lib = window.pdfjsLib;
+    if (!lib) throw new Error("PDF.js failed to initialize.");
+    const decode = value => Uint8Array.from(atob(value), character => character.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([decode(encodedWorker)], { type: "application/javascript" }));
+    const worker = new Worker(url);
+    URL.revokeObjectURL(url);
+    worker.addEventListener("error", event => showError(event.message || "PDF worker failed to start."));
+    lib.GlobalWorkerOptions.workerPort = worker;
+    const data = decode(encodedPdf);
+    const documentRef = await lib.getDocument({ data, isEvalSupported: false }).promise;
+    if (expectedPages && expectedPages !== documentRef.numPages) {
+      throw new Error("The student PDF and instructor notes have different slide counts.");
+    }
+    pdf = documentRef;
+    requestRender();
+  }
+  open().catch(showError);
+}
+
+module.exports = { startStudentRenderer };

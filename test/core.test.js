@@ -17,6 +17,7 @@ const {
   resolveDemoPlan,
   resolveDemoSteps,
   resolveManifestPath,
+  resolvePresentationLayout,
   splitMarpSlides,
   getDemoCheckpoint,
 } = require("../src/core");
@@ -63,6 +64,13 @@ test("clampSlideIndex rejects invalid inputs", () => {
 
 test("escapeHtml protects HTML-sensitive characters", () => {
   assert.equal(escapeHtml(`<x a=\"b\">&'`), "&lt;x a=&quot;b&quot;&gt;&amp;&#39;");
+});
+
+test("resolvePresentationLayout keeps screen arrangement explicit", () => {
+  assert.equal(resolvePresentationLayout("one-screen"), "one-screen");
+  assert.equal(resolvePresentationLayout("two-screen"), "two-screen");
+  assert.equal(resolvePresentationLayout("unknown"), "two-screen");
+  assert.equal(resolvePresentationLayout(undefined, "one-screen"), "one-screen");
 });
 
 test("parseCourseCoordinate accepts a week and optional language", () => {

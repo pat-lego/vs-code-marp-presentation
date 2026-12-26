@@ -37,6 +37,15 @@ If Docker is not installed or the daemon is not running, the terminal and VS Cod
 
 The notes view includes the demo description, requirements, a simple visual preview plus the original Mermaid source, and an English talk track for the time while containers start. The instructor remains in control of the explanation; the extension keeps the delivery sequence and demo state visible.
 
+### Screen layout
+
+VS Code extensions cannot reliably discover how many physical displays are attached to the operating system. Course Presenter therefore remembers an explicit layout choice in the sidebar:
+
+- **Two screens — presentation / notes** arranges the student presentation and instructor notes in two editor groups. Move the Student PDF group to the projector or second display if needed.
+- **One screen — presentation above notes** changes VS Code to a two-row editor layout, with the student presentation in the top group and instructor notes below it.
+
+This choice is part of the class setup, so it does not need to be reselected every time.
+
 ## Course-coordinate mode
 
 Add a `course.json` file at the root of a course repository. The manifest separates reusable metadata from file names:
@@ -110,7 +119,11 @@ Requirements: VS Code 1.85 or newer and Node.js 18 or newer. The extension has n
 ```text
 npm test
 npm run check
+npm run test:all
+npm run package
 ```
+
+`npm run package` runs `test:all` first. The test suite includes manifest/core unit tests, presenter contract checks, a synchronization regression test, PDF.js loading of a real PDF document, and syntax checks for the bundled PDF.js worker. This does not replace a final instructor smoke test in the installed VS Code build, but it prevents the class workflow from being released with the webview-level failures that the tests can detect.
 
 To run it from VS Code:
 

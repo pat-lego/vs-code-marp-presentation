@@ -11,6 +11,7 @@ const {
   resolveCourseCoordinate,
   resolveDemoPlan,
   resolveManifestPath,
+  resolvePresentationLayout,
 } = require("./core");
 
 let session;
@@ -19,31 +20,90 @@ function nonce() {
   return Math.random().toString(36).slice(2);
 }
 
+function makeWebviewUri(webview, filePath) {
+  return webview.asWebviewUri(vscode.Uri.file(filePath)).toString();
+}
+
 function makePdfUri(webview, pdfPath) {
-  return webview.asWebviewUri(vscode.Uri.file(pdfPath)).toString();
+  return makeWebviewUri(webview, pdfPath);
 }
 
 function presentationHtml(webview, pdfPath) {
-  const pdfUri = escapeHtml(makePdfUri(webview, pdfPath));
+  const pdfUri = makePdfUri(webview, pdfPath);
+  const pdfJsUri = makeWebviewUri(webview, path.join(__dirname, "../media/pdfjs/pdf.mjs"));
+  const pdfWorkerUri = makeWebviewUri(webview, path.join(__dirname, "../media/pdfjs/pdf.worker.mjs"));
   const token = nonce();
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${webview.cspSource}; style-src 'unsafe-inline'; script-src 'nonce-${token}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${token}' ${webview.cspSource}; connect-src ${webview.cspSource}; worker-src ${webview.cspSource} blob:; img-src data: ${webview.cspSource};">
   <style>
-    html, body, iframe { width: 100%; height: 100%; margin: 0; border: 0; background: #202020; }
+    :root { color-scheme: light dark; }
+    html, body { width: 100%; height: 100%; margin: 0; background: #202020; color: #f5f5f5; font: 14px system-ui, -apple-system, sans-serif; }
+    body { display: grid; place-items: center; overflow: hidden; }
+    #viewer { width: 100%; height: 100%; display: grid; place-items: center; position: relative; }
+    #page { display: block; max-width: calc(100% - 32px); max-height: calc(100% - 32px); box-shadow: 0 8px 36px rgba(0, 0, 0, .35); background: white; }
+    #loading, #error { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; color: #d8d8d8; }
+    #error { color: #ffb4ab; white-space: pre-wrap; }
   </style>
 </head>
 <body>
-  <iframe id="pdf" title="Student presentation PDF" src="${pdfUri}#page=1&zoom=page-fit"></iframe>
-  <script nonce="${token}">
-    const pdf = document.getElementById('pdf');
+  <main id="viewer" aria-label="Student presentation">
+    <div id="loading">Loading student presentation…</div>
+    <div id="error" hidden></div>
+    <canvas id="page" hidden></canvas>
+  </main>
+  <script type="module" nonce="${token}">
+    import * as pdfjsLib from ${JSON.stringify(pdfJsUri)};
+    pdfjsLib.GlobalWorkerOptions.workerSrc = ${JSON.stringify(pdfWorkerUri)};
+    const pdfUri = ${JSON.stringify(pdfUri)};
+    const viewer = document.getElementById('viewer');
+    const canvas = document.getElementById('page');
+    const loading = document.getElementById('loading');
+    const error = document.getElementById('error');
+    const context = canvas.getContext('2d', { alpha: false });
+    let documentRef;
+    let renderId = 0;
+    let currentIndex = 0;
+    function showError(message) {
+      loading.hidden = true;
+      canvas.hidden = true;
+      error.hidden = false;
+      error.textContent = 'Student PDF could not be rendered.\\n\\n' + message;
+    }
+    async function renderPage(index) {
+      if (!documentRef) return;
+      const pageNumber = Math.max(1, Math.min(Number(index) + 1, documentRef.numPages));
+      currentIndex = pageNumber - 1;
+      const requestId = ++renderId;
+      loading.hidden = false;
+      error.hidden = true;
+      const page = await documentRef.getPage(pageNumber);
+      if (requestId !== renderId) return;
+      const baseViewport = page.getViewport({ scale: 1 });
+      const availableWidth = Math.max(320, viewer.clientWidth - 32);
+      const availableHeight = Math.max(240, viewer.clientHeight - 32);
+      const scale = Math.min(availableWidth / baseViewport.width, availableHeight / baseViewport.height);
+      const viewport = page.getViewport({ scale });
+      const deviceScale = Math.min(window.devicePixelRatio || 1, 2);
+      const renderViewport = page.getViewport({ scale: scale * deviceScale });
+      canvas.width = Math.floor(renderViewport.width);
+      canvas.height = Math.floor(renderViewport.height);
+      canvas.style.width = Math.floor(viewport.width) + 'px';
+      canvas.style.height = Math.floor(viewport.height) + 'px';
+      await page.render({ canvasContext: context, viewport: renderViewport }).promise;
+      if (requestId !== renderId) return;
+      canvas.hidden = false;
+      loading.hidden = true;
+    }
     window.addEventListener('message', (event) => {
-      if (event.data && event.data.type === 'setPage') {
-        pdf.src = ${JSON.stringify(pdfUri)} + '#page=' + (event.data.index + 1) + '&zoom=page-fit';
-      }
+      if (event.data && event.data.type === 'setPage') renderPage(event.data.index).catch((reason) => showError(reason.message || String(reason)));
     });
+    window.addEventListener('resize', () => renderPage(currentIndex).catch((reason) => showError(reason.message || String(reason))));
+    pdfjsLib.getDocument(pdfUri).promise
+      .then((loadedDocument) => { documentRef = loadedDocument; return renderPage(0); })
+      .catch((reason) => showError(reason.message || String(reason)));
   </script>
 </body>
 </html>`;
@@ -81,6 +141,7 @@ function notesHtml(webview, notesForSlides, context) {
     #diagram { white-space: pre-wrap; overflow: auto; font: .76rem ui-monospace, SFMono-Regular, monospace; background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); border-radius: 5px; padding: .75rem; }
     #diagram-visual { display: grid; gap: .45rem; margin-top: .7rem; }
     .diagram-row { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+    .diagram-targets { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
     .diagram-node { border: 1px solid var(--vscode-textLink-foreground); border-radius: 6px; padding: .35rem .55rem; background: var(--vscode-editor-background); font-size: .82rem; }
     .diagram-arrow { color: var(--vscode-descriptionForeground); font-weight: 800; }
     #talk-track { white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
@@ -166,32 +227,40 @@ function notesHtml(webview, notesForSlides, context) {
     metadata.textContent = context.header || 'Direct presentation';
     function renderMermaidFlow(source) {
       const nodes = new Map();
-      const edges = [];
+      const edges = new Map();
       for (const line of String(source || '').split('\\n')) {
         const definition = line.match(/^\\s*([A-Za-z0-9_]+)\\s*(?:\\[\\((.*?)\\)\\]|\\[(.*?)\\])/);
-        if (definition) nodes.set(definition[1], definition[2] || definition[3] || definition[1]);
+        if (definition) nodes.set(definition[1], (definition[2] || definition[3] || definition[1]).replace(/\\\\n/g, ' '));
         const edge = line.match(/^\\s*([A-Za-z0-9_]+)\\s*-->\\s*([A-Za-z0-9_]+)/);
-        if (edge) edges.push([edge[1], edge[2]]);
+        if (edge) {
+          if (!edges.has(edge[1])) edges.set(edge[1], []);
+          if (!edges.get(edge[1]).includes(edge[2])) edges.get(edge[1]).push(edge[2]);
+        }
       }
-      if (!edges.length) {
+      if (!edges.size) {
         diagramVisual.textContent = 'Open Mermaid source below to inspect this diagram.';
         return;
       }
-      for (const [from, to] of edges) {
+      for (const [from, targets] of edges) {
         const row = document.createElement('div');
         row.className = 'diagram-row';
-        for (const [key, label] of [[from, nodes.get(from) || from], [to, nodes.get(to) || to]]) {
-          const node = document.createElement('span');
-          node.className = 'diagram-node';
-          node.textContent = label;
-          row.appendChild(node);
-          if (key === from) {
-            const arrow = document.createElement('span');
-            arrow.className = 'diagram-arrow';
-            arrow.textContent = '→';
-            row.appendChild(arrow);
-          }
+        const fromNode = document.createElement('span');
+        fromNode.className = 'diagram-node';
+        fromNode.textContent = nodes.get(from) || from;
+        row.appendChild(fromNode);
+        const arrow = document.createElement('span');
+        arrow.className = 'diagram-arrow';
+        arrow.textContent = '→';
+        row.appendChild(arrow);
+        const targetGroup = document.createElement('div');
+        targetGroup.className = 'diagram-targets';
+        for (const target of targets) {
+          const targetNode = document.createElement('span');
+          targetNode.className = 'diagram-node';
+          targetNode.textContent = nodes.get(target) || target;
+          targetGroup.appendChild(targetNode);
         }
+        row.appendChild(targetGroup);
         diagramVisual.appendChild(row);
       }
     }
@@ -229,23 +298,23 @@ function notesHtml(webview, notesForSlides, context) {
         : (distance === 0 ? 'Demo checkpoint — pause here' : 'Demo checkpoint passed');
       checkpointDetail.textContent = demoPlan.title || 'Classroom demo';
     }
-    function render(nextIndex) {
+    function render(nextIndex, notify = true) {
       index = Math.max(0, Math.min(nextIndex, notes.length - 1));
       progress.textContent = 'Slide ' + (index + 1) + ' of ' + notes.length;
       progressFill.style.width = (((index + 1) / notes.length) * 100) + '%';
       note.textContent = notes[index] || 'No speaker note was found for this slide.';
       renderCheckpoint(index + 1);
-      vscode.postMessage({ type: 'setIndex', index });
+      if (notify) vscode.postMessage({ type: 'setIndex', index });
     }
     document.getElementById('previous').addEventListener('click', () => render(index - 1));
     document.getElementById('next').addEventListener('click', () => render(index + 1));
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'ArrowLeft') render(index - 1);
-      if (event.key === 'ArrowRight' || event.key === ' ') render(index + 1);
+      if (event.key === 'ArrowLeft') { event.preventDefault(); render(index - 1); }
+      if (event.key === 'ArrowRight' || event.key === ' ') { event.preventDefault(); render(index + 1); }
     });
     window.addEventListener('message', (event) => {
       if (!event.data) return;
-      if (event.data.type === 'setIndex') render(event.data.index);
+      if (event.data.type === 'setIndex') render(event.data.index, false);
       if (event.data.type === 'demoOutput') {
         demoOutput.hidden = false;
         demoOutput.textContent += event.data.text;
@@ -257,7 +326,7 @@ function notesHtml(webview, notesForSlides, context) {
         demoStatus.textContent = event.data.label;
       }
     });
-    render(0);
+    render(0, false);
   </script>
 </body>
 </html>`;
@@ -344,6 +413,7 @@ function sidebarHtml(webview) {
   <div id="course-title" class="week-title"></div>
   <div class="field"><label for="week">Class week</label><select id="week" aria-label="Class week"><option value="">Choose a week</option></select></div>
   <div class="field"><label for="language">Presentation language</label><select id="language" aria-label="Presentation language"><option value="en">English</option><option value="fr">Français</option></select></div>
+  <div class="field"><label for="layout">Screen layout</label><select id="layout" aria-label="Screen layout"><option value="two-screen">Two screens — presentation / notes</option><option value="one-screen">One screen — presentation above notes</option></select></div>
   <div class="actions"><button id="load">Start class</button></div>
   <div id="week-summary" class="muted"></div>
   <div id="card" class="card" hidden>
@@ -359,6 +429,7 @@ function sidebarHtml(webview) {
     const vscode = acquireVsCodeApi();
     const week = document.getElementById('week');
     const language = document.getElementById('language');
+    const layout = document.getElementById('layout');
     const courseTitle = document.getElementById('course-title');
     const weekSummary = document.getElementById('week-summary');
     const card = document.getElementById('card');
@@ -367,7 +438,7 @@ function sidebarHtml(webview) {
     const rows = { lab: document.getElementById('lab-row'), quiz: document.getElementById('quiz-row'), demo: document.getElementById('demo-row') };
     document.getElementById('set-root').addEventListener('click', () => vscode.postMessage({ type: 'setRoot' }));
     document.getElementById('load').addEventListener('click', () => {
-      if (week.value) vscode.postMessage({ type: 'loadWeek', week: week.value, language: language.value });
+      if (week.value) vscode.postMessage({ type: 'loadWeek', week: week.value, language: language.value, layout: layout.value });
     });
     document.getElementById('present').addEventListener('click', () => vscode.postMessage({ type: 'present' }));
     document.getElementById('lab').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'lab' }));
@@ -378,6 +449,7 @@ function sidebarHtml(webview) {
       if (data.type !== 'state') return;
       manifest.textContent = data.manifest || 'No course root selected';
       courseTitle.textContent = data.courseTitle || '';
+      if (data.presentationLayout) layout.value = data.presentationLayout;
       if (Array.isArray(data.weeks)) {
         const selected = week.value;
         week.innerHTML = '<option value="">Choose a week</option>';
@@ -416,6 +488,7 @@ class CourseNavigatorProvider {
     this.context = context;
     this.view = undefined;
     this.manifestPath = context.workspaceState.get("marpPresentation.courseManifest");
+    this.presentationLayout = resolvePresentationLayout(context.workspaceState.get("marpPresentation.presentationLayout"));
     this.current = undefined;
   }
 
@@ -473,6 +546,7 @@ class CourseNavigatorProvider {
       manifest: this.manifestPath ? path.dirname(this.manifestPath) : "No course root selected",
       courseTitle: course ? (course.title || course.id) : "",
       weeks: weeks || [],
+      presentationLayout: this.presentationLayout,
       resolved,
       status,
     });
@@ -529,7 +603,7 @@ class CourseNavigatorProvider {
     }
   }
 
-  async loadWeek(weekKey, language) {
+  async loadWeek(weekKey, language, layout) {
     const manifestPath = await this.getManifestPath();
     const manifest = this.readManifest();
     const course = manifest && (typeof manifest.course === "object" ? manifest.course.id : manifest.course);
@@ -537,19 +611,22 @@ class CourseNavigatorProvider {
       this.sendState("Choose a course root first.");
       return;
     }
+    this.presentationLayout = resolvePresentationLayout(layout, this.presentationLayout);
+    await this.context.workspaceState.update("marpPresentation.presentationLayout", this.presentationLayout);
     return this.loadCoordinate(`${course}:week-${weekKey}:${language || manifest.defaultLanguage || "en"}`);
   }
 
-  presentCurrent(startDemo = false) {
+  async presentCurrent(startDemo = false) {
     if (!this.current) return;
-    openLinkedPresenter({
+    await openLinkedPresenter({
       pdfPath: this.current.pdfPath,
       instructorPath: this.current.instructorPath,
       title: `${this.current.resolved.courseId} Week ${this.current.resolved.weekKey} ${this.current.resolved.language.toUpperCase()}`,
       resolved: this.current.resolved,
       manifestRoot: this.current.manifestRoot,
+      layout: this.presentationLayout,
     });
-    if (startDemo) runDemoPhase("prepare");
+    if (startDemo) await runDemoPhase("prepare");
   }
 
   async openResource(resource) {
@@ -567,7 +644,7 @@ class CourseNavigatorProvider {
     if (!message) return;
     if (message.type === "setRoot") return this.chooseCourseRoot();
     if (message.type === "load") return this.loadCoordinate(message.coordinate);
-    if (message.type === "loadWeek") return this.loadWeek(message.week, message.language);
+    if (message.type === "loadWeek") return this.loadWeek(message.week, message.language, message.layout);
     if (message.type === "present") return this.presentCurrent(false);
     if (message.type === "demo") return this.presentCurrent(true);
     if (message.type === "openResource") return this.openResource(message.resource);
@@ -677,7 +754,7 @@ function closeSession() {
   if (current.notesPanel) current.notesPanel.dispose();
 }
 
-function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, manifestRoot }) {
+async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, manifestRoot, layout = "two-screen" }) {
   let notes;
   try {
     notes = extractNotesBySlide(fs.readFileSync(instructorPath, "utf8"));
@@ -690,6 +767,16 @@ function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, manifes
     return;
   }
   closeSession();
+  const presentationLayout = resolvePresentationLayout(layout);
+  try {
+    await vscode.commands.executeCommand(
+      presentationLayout === "one-screen"
+        ? "workbench.action.editorLayoutTwoRows"
+        : "workbench.action.editorLayoutTwoColumns",
+    );
+  } catch {
+    // The panels still open if a host does not expose the editor-layout command.
+  }
   const demoPlan = resolved ? resolveDemoPlan(resolved.demo, process.platform) : null;
   if (demoPlan && demoPlan.diagram && manifestRoot) {
     try {
@@ -708,6 +795,7 @@ function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, manifes
     currentIndex: 0,
     demoRunning: false,
     demoTerminal: undefined,
+    presentationLayout,
   };
   const header = resolved
     ? `${resolved.courseId} · Week ${resolved.weekKey} · ${resolved.language.toUpperCase()} · ${resolved.title}`
@@ -715,13 +803,13 @@ function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, manifes
   session.presentationPanel = vscode.window.createWebviewPanel(
     "marpStudentPresentation",
     `Student PDF: ${title}`,
-    vscode.ViewColumn.Two,
+    presentationLayout === "one-screen" ? vscode.ViewColumn.One : vscode.ViewColumn.Two,
     { enableScripts: true, retainContextWhenHidden: true },
   );
   session.notesPanel = vscode.window.createWebviewPanel(
     "marpInstructorNotes",
     "Instructor Notes",
-    vscode.ViewColumn.One,
+    presentationLayout === "one-screen" ? vscode.ViewColumn.Two : vscode.ViewColumn.One,
     { enableScripts: true, retainContextWhenHidden: true },
   );
   session.presentationPanel.webview.html = presentationHtml(session.presentationPanel.webview, pdfPath);
@@ -744,7 +832,7 @@ async function openPresenter() {
   if (!pdfUri) return;
   const instructorUri = await chooseFile("Select the instructor Marp deck with notes", ["md"]);
   if (!instructorUri) return;
-  openLinkedPresenter({
+  await openLinkedPresenter({
     pdfPath: pdfUri.fsPath,
     instructorPath: instructorUri.fsPath,
     title: path.basename(pdfUri.fsPath),
@@ -782,7 +870,7 @@ async function openCourseCoordinate() {
     const instructorPath = resolveManifestPath(manifestRoot, resolved.presentation.instructor);
     if (!fs.existsSync(pdfPath)) throw new Error(`Student PDF not found: ${resolved.presentation.pdf}`);
     if (!fs.existsSync(instructorPath)) throw new Error(`Instructor deck not found: ${resolved.presentation.instructor}`);
-    openLinkedPresenter({
+    await openLinkedPresenter({
       pdfPath,
       instructorPath,
       title: `${resolved.courseId} Week ${resolved.weekKey} ${resolved.language.toUpperCase()}`,

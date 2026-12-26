@@ -6,6 +6,7 @@ const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 const SLIDE_SEPARATOR = /\r?\n---\r?\n/;
 const SPEAKER_NOTES = /<!--\s*Speaker notes \(English only\):\s*([\s\S]*?)\s*-->/gi;
 const DEMO_PHASES = ["preflight", "prepare", "run", "verify", "cleanup"];
+const PRESENTATION_LAYOUTS = ["two-screen", "one-screen"];
 
 /** Split a Marp Markdown document into front matter and slide bodies. */
 function splitMarpSlides(markdown) {
@@ -67,6 +68,12 @@ function escapeHtml(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
+}
+
+/** Resolve the remembered instructor screen layout. */
+function resolvePresentationLayout(value, fallback = "two-screen") {
+  const candidate = typeof value === "string" ? value : fallback;
+  return PRESENTATION_LAYOUTS.includes(candidate) ? candidate : fallback;
 }
 
 /** Parse coordinates such as INF1099:week-01 or INF1099:week-01:fr. */
@@ -311,6 +318,7 @@ module.exports = {
   buildPresentationModel,
   clampSlideIndex,
   escapeHtml,
+  resolvePresentationLayout,
   parseCourseCoordinate,
   resolveCourseLayout,
   resolveCourseCoordinate,

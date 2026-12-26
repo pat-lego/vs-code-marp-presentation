@@ -2,7 +2,7 @@
   "name": "vs-code-marp-presentation",
   "displayName": "Course Presenter for Marp",
   "description": "Resolve course coordinates, present Marp PDFs and keep instructor notes and classroom demos in sync.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "pat-lego",
   "license": "MIT",
   "repository": {
@@ -70,7 +70,13 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/core.js && node --check src/extension.js",
+    "check": "node --check src/core.js && node --check src/extension.js && node --check media/pdfjs/pdf.mjs && node --check media/pdfjs/pdf.worker.mjs",
+    "test:all": "npm run check && npm test",
+    "prepackage": "npm run test:all",
     "package": "vsce package"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.6.0",
+    "pdfjs-dist": "^4.10.38"
   }
 }

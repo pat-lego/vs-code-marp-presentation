@@ -104,7 +104,7 @@ async function exerciseDemoPhases(api, notesPanel, label) {
 test("INF1099 exhaustive UI validation covers every slide, language, layout and demo", { timeout: 120000 }, async () => {
   assert.equal(fs.existsSync(manifestPath), true, `Course manifest missing: ${manifestPath}`);
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { getDocument } = require("pdfjs-dist/legacy/build/pdf.js");
   const vscode = createMockVscode();
   const extension = loadExtensionWithMock(vscode, createSuccessfulSpawn(vscode.__state));
   const context = vscode.__createContext({

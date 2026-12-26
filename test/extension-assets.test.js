@@ -20,8 +20,7 @@ test("extension includes its icon and launch configuration", () => {
 });
 
 test("extension includes the local PDF.js renderer", () => {
-  assert.equal(fs.existsSync(path.join(root, "media", "pdfjs", "pdf.mjs")), true);
-  assert.equal(fs.existsSync(path.join(root, "media", "pdfjs", "pdf.worker.mjs")), true);
+  assert.equal(fs.existsSync(path.join(root, "media", "pdfjs", "pdf.min.js")), true);
   assert.equal(fs.existsSync(path.join(root, "media", "pdfjs", "LICENSE")), true);
 });
 
@@ -37,6 +36,18 @@ test("presenter exposes the instructor-first week picker and resource card", () 
   assert.match(source, /type: 'loadWeek'/);
   assert.match(source, /Open lab/);
   assert.match(source, /Open quiz/);
+});
+
+test("presenter uses a modern, theme-aware sidebar visual system", () => {
+  const source = fs.readFileSync(path.join(root, "src", "extension.js"), "utf8");
+  assert.match(source, /class="eyebrow">Instructor workspace/);
+  assert.match(source, /class="setup"/);
+  assert.match(source, /class="select-shell"/);
+  assert.match(source, /select \{ appearance: none;/);
+  assert.match(source, /button\.primary/);
+  assert.match(source, /linear-gradient/);
+  assert.match(source, /prefers-reduced-motion/);
+  assert.doesNotMatch(source, /input, button \{ box-sizing: border-box/);
 });
 
 test("presenter exposes the managed demo lifecycle and visible terminal", () => {
@@ -58,9 +69,15 @@ test("slide synchronization does not echo host updates back into a feedback loop
 
 test("student presentation uses the bundled PDF.js canvas renderer", () => {
   const source = fs.readFileSync(path.join(root, "src", "extension.js"), "utf8");
-  assert.match(source, /pdf\.worker\.mjs/);
-  assert.match(source, /getDocument\(pdfUri\)/);
+  assert.match(source, /pdfJsSource/);
+  assert.match(source, /pdfBase64/);
+  assert.match(source, /getDocument\(\{ data: pdfData, disableWorker: true \}\)/);
+  assert.match(source, /Uint8Array\.from\(atob/);
   assert.match(source, /canvas/);
   assert.match(source, /script-src 'nonce-\$\{token\}' \$\{webview\.cspSource\}/);
+  assert.match(source, /__coursePresenterPdf/);
+  assert.match(source, /did not initialize/);
+  assert.doesNotMatch(source, /pdfWorkerUri/);
+  assert.doesNotMatch(source, /<script type="module"/);
   assert.doesNotMatch(source, /<iframe id="pdf"/);
 });

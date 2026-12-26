@@ -1,7 +1,12 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
+const { JSDOM } = require("jsdom");
+const { createMockVscode } = require("./support/mock-vscode");
+const { loadExtensionWithMock } = require("./support/extension-harness");
 
 function makeMinimalPdf() {
   const bodies = [
@@ -25,10 +30,52 @@ function makeMinimalPdf() {
 }
 
 test("PDF.js can load a real PDF document for the student canvas renderer", async () => {
-  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { getDocument } = require("pdfjs-dist/legacy/build/pdf.js");
   const documentRef = await getDocument({ data: makeMinimalPdf(), disableWorker: true }).promise;
   assert.equal(documentRef.numPages, 1);
   const page = await documentRef.getPage(1);
   assert.deepEqual(page.view, [0, 0, 300, 200]);
   await documentRef.destroy();
+});
+
+test("student presentation webview boots past loading and renders the first canvas page", async () => {
+  const vscode = createMockVscode();
+  const extension = loadExtensionWithMock(vscode);
+  const pdfPath = path.resolve(__dirname, "../../courses/INF1099/student/pdf/en/week_01/01_Week_01_Slides.pdf");
+  assert.equal(fs.existsSync(pdfPath), true);
+  const html = extension.__test.presentationHtml({ cspSource: "mock-csp:" }, pdfPath);
+  const scriptMatches = [...html.matchAll(/<script nonce="[^"]*">([\s\S]*?)<\/script>/g)];
+  const pdfBundle = scriptMatches.reduce((largest, current) => (
+    current[1].length > largest[1].length ? current : largest
+  ));
+  const pdfStub = [
+    "window.pdfjsLib = {",
+    "  getDocument() {",
+    "    return {",
+    "      promise: Promise.resolve({",
+    "        numPages: 1,",
+    "        getPage() {",
+    "          return Promise.resolve({",
+    "            getViewport() { return { width: 300, height: 200 }; },",
+    "            render() { return { promise: Promise.resolve() }; },",
+    "          });",
+    "        },",
+    "      }),",
+    "    };",
+    "  },",
+    "};",
+  ].join("\n");
+  const bootHtml = html.replace(pdfBundle[0], '<script nonce="mock">' + pdfStub + "</script>");
+  const dom = new JSDOM(bootHtml, {
+    runScripts: "dangerously",
+    pretendToBeVisual: true,
+    beforeParse(window) {
+      window.HTMLCanvasElement.prototype.getContext = () => ({});
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(dom.window.document.querySelector("#loading").hidden, true);
+  assert.equal(dom.window.document.querySelector("#page").hidden, false);
+  assert.equal(dom.window.document.querySelector("#error").hidden, true);
+  dom.window.close();
 });

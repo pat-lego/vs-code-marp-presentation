@@ -22,6 +22,7 @@ Every new feature must include tests before it is described as working.
 - VS Code boundary: use `test/support/mock-vscode.js` to mock panels, webviews, commands, editor columns, workspace state, terminals and errors. Do not require a real VS Code window for deterministic tests.
 - Webview behavior: execute generated instructor HTML with the JSDOM harness in `test/support/extension-harness.js`. Exercise real DOM events such as button clicks and host messages. Test that outbound messages occur exactly once and that host updates do not echo back.
 - PDF behavior: use PDF.js to load a real PDF document. Every student PDF in a course matrix must load and have the same page count as its instructor slide deck.
+- Student webview boot: test the exact generated presentation HTML contract, including the bundled PDF.js source, inline PDF bytes, disableWorker true, canvas rendering path, initialization timeout and visible error path. A mocked panel test alone is not evidence that the student presentation can leave its loading state.
 - Demo behavior: mock the child-process boundary and exercise every configured demo phase: `preflight`, `prepare`, `run`, `verify` and `cleanup`. Assert command routing, terminal status, output and failures without starting real Docker services in UI tests.
 - Packaging: inspect the VSIX contents and ensure all runtime assets, including `media/pdfjs/`, are included. The package command must run the complete test gate first.
 
@@ -69,6 +70,26 @@ The extension currently provides:
 
 Every item in this list needs a regression test when changed.
 
+### Visual design contract
+
+The sidebar is a professional instructor tool, not a default HTML form. Keep the visual system:
+
+- theme-aware through VS Code color variables;
+- free of native white form controls in dark themes;
+- built from clear hierarchy, grouped cards and a single primary action;
+- accessible with visible focus states, semantic labels and reduced-motion support;
+- tested for its structural and CSS contracts whenever the UI changes.
+
+### Instructor note contract
+
+Instructor notes are a quick speaking aid, not a second presentation. Each slide must have its own slide-specific note with no more than three content lines:
+
+1. Focus — the exact topic of this slide;
+2. Emphasize — one useful point taken from this slide;
+3. Ask, Check or Demo — one action tied to this slide.
+
+Do not add generic session context, repeated transitions or a generic Demo line to every slide. Demo is allowed only when the slide itself is a demo checkpoint. Generated notes must be checked for non-empty content, English-only text, line count and duplicate slide notes.
+
 ## i18n expectations
 
 - Student presentation language is resolved from the manifest and must be tested for every language record.
@@ -103,7 +124,7 @@ Keep runtime assets inside the extension. Do not make the installed plugin depen
 npm install
 npm run test:all
 npm run package
-code --install-extension vs-code-marp-presentation-0.4.0.vsix --force
+  code --install-extension vs-code-marp-presentation-0.4.1.vsix --force
 ```
 
 The VSIX is a build artifact and is ignored by Git. Reload VS Code after replacing an installed build.

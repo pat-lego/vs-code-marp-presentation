@@ -29,9 +29,11 @@ function makePdfUri(webview, pdfPath) {
 }
 
 function presentationHtml(webview, pdfPath) {
-  const pdfUri = makePdfUri(webview, pdfPath);
-  const pdfJsUri = makeWebviewUri(webview, path.join(__dirname, "../media/pdfjs/pdf.mjs"));
-  const pdfWorkerUri = makeWebviewUri(webview, path.join(__dirname, "../media/pdfjs/pdf.worker.mjs"));
+  // Inline the renderer and PDF bytes. VS Code webviews do not consistently
+  // fetch extension-resource URLs from PDF.js across Electron versions.
+  const pdfJsSource = fs.readFileSync(path.join(__dirname, "../media/pdfjs/pdf.min.js"), "utf8")
+    .replaceAll("</script", "<\\/script");
+  const pdfBase64 = fs.readFileSync(pdfPath).toString("base64");
   const token = nonce();
   return `<!doctype html>
 <html lang="en">
@@ -54,31 +56,50 @@ function presentationHtml(webview, pdfPath) {
     <div id="error" hidden></div>
     <canvas id="page" hidden></canvas>
   </main>
-  <script type="module" nonce="${token}">
-    import * as pdfjsLib from ${JSON.stringify(pdfJsUri)};
-    pdfjsLib.GlobalWorkerOptions.workerSrc = ${JSON.stringify(pdfWorkerUri)};
-    const pdfUri = ${JSON.stringify(pdfUri)};
+  <script nonce="${token}">
+    window.__coursePresenterPdf = {
+      loading: document.getElementById('loading'),
+      error: document.getElementById('error'),
+      showError(message) {
+        this.loading.hidden = true;
+        document.getElementById('page').hidden = true;
+        this.error.hidden = false;
+        this.error.textContent = 'Student PDF could not be rendered.\\n\\n' + message;
+      },
+      booted: false,
+    };
+    window.__coursePresenterPdf.timeout = window.setTimeout(() => {
+      if (!window.__coursePresenterPdf.booted) window.__coursePresenterPdf.showError('The PDF renderer did not initialize. Reload the Course Presenter window.');
+    }, 8000);
+    window.addEventListener('error', (event) => {
+      if (!window.__coursePresenterPdf.booted && event.message) window.__coursePresenterPdf.showError(event.message);
+    });
+    window.addEventListener('unhandledrejection', (event) => {
+      if (!window.__coursePresenterPdf.booted) window.__coursePresenterPdf.showError(event.reason?.message || String(event.reason));
+    });
+  </script>
+  <script nonce="${token}">${pdfJsSource}</script>
+  <script nonce="${token}">
+    (() => {
+    const boot = window.__coursePresenterPdf;
+    try {
+    const pdfjsLib = window.pdfjsLib;
+    if (!pdfjsLib) throw new Error('PDF.js browser bundle was not loaded.');
+    const pdfData = Uint8Array.from(atob(${JSON.stringify(pdfBase64)}), (character) => character.charCodeAt(0));
     const viewer = document.getElementById('viewer');
     const canvas = document.getElementById('page');
-    const loading = document.getElementById('loading');
-    const error = document.getElementById('error');
+    const loading = boot.loading;
     const context = canvas.getContext('2d', { alpha: false });
     let documentRef;
     let renderId = 0;
     let currentIndex = 0;
-    function showError(message) {
-      loading.hidden = true;
-      canvas.hidden = true;
-      error.hidden = false;
-      error.textContent = 'Student PDF could not be rendered.\\n\\n' + message;
-    }
     async function renderPage(index) {
       if (!documentRef) return;
       const pageNumber = Math.max(1, Math.min(Number(index) + 1, documentRef.numPages));
       currentIndex = pageNumber - 1;
       const requestId = ++renderId;
       loading.hidden = false;
-      error.hidden = true;
+      boot.error.hidden = true;
       const page = await documentRef.getPage(pageNumber);
       if (requestId !== renderId) return;
       const baseViewport = page.getViewport({ scale: 1 });
@@ -98,12 +119,18 @@ function presentationHtml(webview, pdfPath) {
       loading.hidden = true;
     }
     window.addEventListener('message', (event) => {
-      if (event.data && event.data.type === 'setPage') renderPage(event.data.index).catch((reason) => showError(reason.message || String(reason)));
+      if (event.data && event.data.type === 'setPage') renderPage(event.data.index).catch((reason) => boot.showError(reason.message || String(reason)));
     });
-    window.addEventListener('resize', () => renderPage(currentIndex).catch((reason) => showError(reason.message || String(reason))));
-    pdfjsLib.getDocument(pdfUri).promise
+    window.addEventListener('resize', () => renderPage(currentIndex).catch((reason) => boot.showError(reason.message || String(reason))));
+    boot.booted = true;
+    window.clearTimeout(boot.timeout);
+    pdfjsLib.getDocument({ data: pdfData, disableWorker: true }).promise
       .then((loadedDocument) => { documentRef = loadedDocument; return renderPage(0); })
-      .catch((reason) => showError(reason.message || String(reason)));
+      .catch((reason) => boot.showError(reason.message || String(reason)));
+    } catch (reason) {
+      boot.showError(reason.message || String(reason));
+    }
+    })();
   </script>
 </body>
 </html>`;
@@ -376,55 +403,89 @@ function sidebarHtml(webview) {
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${token}';">
   <style>
-    body { font: 13px system-ui, -apple-system, sans-serif; padding: 12px; color: var(--vscode-foreground); background: var(--vscode-sideBar-background); }
-    .brand { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-    .brand-mark { width: 24px; height: 24px; border: 1px solid var(--vscode-textLink-foreground); border-radius: 6px; display: grid; place-items: center; color: var(--vscode-textLink-foreground); font-weight: 800; }
-    h1 { font-size: 1.05rem; margin: 0; }
-    h2 { font-size: .78rem; margin: 16px 0 6px; text-transform: uppercase; letter-spacing: .08em; color: var(--vscode-descriptionForeground); }
-    p { line-height: 1.45; }
+    :root { color-scheme: dark light; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px 14px 24px; color: var(--vscode-foreground); background: var(--vscode-sideBar-background); font: 13px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
+    .shell { max-width: 460px; margin: 0 auto; }
+    .hero { padding: 4px 2px 18px; }
+    .eyebrow { color: var(--vscode-textLink-foreground); font-size: .68rem; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+    .brand { display: flex; align-items: center; gap: 11px; margin: 7px 0 8px; }
+    .brand-mark { width: 34px; height: 34px; border: 1px solid var(--vscode-focusBorder); border-radius: 11px; display: grid; place-items: center; color: #fff; background: linear-gradient(145deg, #20b7ff, #7357ff 72%, #b85cff); box-shadow: 0 8px 24px rgba(67, 129, 255, .28); font-size: 1.15rem; font-weight: 850; }
+    h1 { margin: 0; font-size: 1.28rem; letter-spacing: -.025em; }
+    h2 { margin: 0; font-size: .72rem; text-transform: uppercase; letter-spacing: .12em; color: var(--vscode-descriptionForeground); }
+    p { margin: 0; line-height: 1.5; }
     .muted { color: var(--vscode-descriptionForeground); }
-    .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; }
-    .field { display: grid; gap: 5px; margin-top: 12px; }
-    label { color: var(--vscode-descriptionForeground); font-size: .78rem; font-weight: 600; }
-    input, button { box-sizing: border-box; width: 100%; margin: 0; padding: 7px 8px; border-radius: 5px; font: inherit; }
-    input { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); }
-    input:focus { outline: 1px solid var(--vscode-focusBorder); }
-    button { border: 1px solid var(--vscode-button-border, transparent); color: var(--vscode-button-foreground); background: var(--vscode-button-background); cursor: pointer; font-weight: 600; }
-    button:hover { background: var(--vscode-button-hoverBackground); }
+    .hero-copy { max-width: 34rem; font-size: .91rem; color: var(--vscode-descriptionForeground); }
+    .section { margin-top: 14px; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px 8px; }
+    .section-index { color: var(--vscode-descriptionForeground); font-size: .68rem; font-variant-numeric: tabular-nums; }
+    .setup, .card { border: 1px solid var(--vscode-panel-border); border-radius: 16px; padding: 14px; background: var(--vscode-editor-background); box-shadow: 0 14px 36px rgba(0, 0, 0, .14); }
+    .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 9px; font-size: .72rem; opacity: .8; }
+    .course-title { margin-top: 8px; font-size: 1rem; font-weight: 750; letter-spacing: -.015em; line-height: 1.25; }
+    .field { display: grid; gap: 6px; margin-top: 13px; }
+    label { color: var(--vscode-descriptionForeground); font-size: .72rem; font-weight: 750; letter-spacing: .02em; }
+    .select-shell { position: relative; }
+    .select-shell::after { content: '⌄'; position: absolute; right: 12px; top: 50%; transform: translateY(-55%); color: var(--vscode-descriptionForeground); pointer-events: none; font-size: 1rem; }
+    select { appearance: none; width: 100%; min-height: 38px; padding: 8px 34px 8px 11px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 10px; color: var(--vscode-input-foreground, var(--vscode-foreground)); background: var(--vscode-input-background, var(--vscode-sideBar-background)); font: inherit; cursor: pointer; }
+    select:hover { border-color: var(--vscode-focusBorder); }
+    select:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
+    .actions { display: grid; gap: 8px; margin-top: 16px; }
+    button { width: 100%; min-height: 38px; margin: 0; padding: 8px 12px; border: 1px solid var(--vscode-button-border, transparent); border-radius: 10px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); cursor: pointer; font: inherit; font-weight: 750; transition: transform .15s ease, border-color .15s ease, background .15s ease; }
+    button:hover { border-color: var(--vscode-focusBorder); background: var(--vscode-button-hoverBackground); transform: translateY(-1px); }
+    button:active { transform: translateY(0); }
+    button:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
     button.secondary { color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground); }
     button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
-    .actions { display: grid; gap: 6px; margin-top: 10px; }
-    .card { border: 1px solid var(--vscode-panel-border); border-radius: 7px; padding: 10px; margin-top: 14px; background: var(--vscode-editor-background); }
-    .week-title { font-size: .97rem; font-weight: 700; line-height: 1.35; }
-    .objective { border-left: 2px solid var(--vscode-textLink-foreground); padding-left: 8px; margin: 10px 0 12px; }
-    .resource { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 7px; padding: 7px 0; border-top: 1px solid var(--vscode-panel-border); }
-    .resource-label { font-size: .84rem; }
-    .resource button { width: auto; padding: 5px 8px; }
-    .status { margin-top: 10px; padding: 7px 8px; border-radius: 5px; background: var(--vscode-textBlockQuote-background); color: var(--vscode-descriptionForeground); }
+    button.primary { border-color: transparent; color: #fff; background: linear-gradient(135deg, #159fe9, #6557ee 78%); box-shadow: 0 9px 22px rgba(54, 112, 241, .28); }
+    button.primary:hover { background: linear-gradient(135deg, #2bb7ff, #7d68ff 78%); }
+    .start-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .start-arrow { font-size: 1.1rem; line-height: 1; }
+    .summary { margin: 12px 4px 0; color: var(--vscode-descriptionForeground); font-size: .78rem; }
+    .card { margin-top: 14px; padding: 15px; border-top: 2px solid var(--vscode-textLink-foreground); }
+    .week-title { font-size: 1rem; font-weight: 750; letter-spacing: -.015em; line-height: 1.3; }
+    .objective { margin: 12px 0 14px; padding: 10px 11px; border: 1px solid var(--vscode-panel-border); border-radius: 10px; color: var(--vscode-descriptionForeground); background: var(--vscode-textBlockQuote-background); }
+    .resource { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; min-height: 45px; padding: 8px 0; border-top: 1px solid var(--vscode-panel-border); }
+    .resource-label { font-size: .82rem; font-weight: 650; }
+    .resource button { width: auto; min-height: 31px; padding: 5px 10px; border-radius: 8px; font-size: .76rem; }
+    .status { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 9px 10px; border: 1px solid var(--vscode-panel-border); border-radius: 10px; color: var(--vscode-descriptionForeground); background: var(--vscode-textBlockQuote-background); font-size: .78rem; }
+    .status::before { content: ''; flex: 0 0 7px; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--vscode-charts-green); box-shadow: 0 0 0 4px rgba(76, 175, 80, .12); }
     #objective { white-space: pre-wrap; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } button:hover { transform: none; } }
   </style>
 </head>
 <body>
-  <div class="brand"><div class="brand-mark">C</div><h1>Course Presenter</h1></div>
-  <p class="muted">Choose the week, review the run-of-show, and start the class from one place.</p>
-  <h2>Course root</h2>
-  <button id="set-root" class="secondary">Choose cloned courses folder</button>
-  <div id="manifest" class="muted path"></div>
-  <div id="course-title" class="week-title"></div>
-  <div class="field"><label for="week">Class week</label><select id="week" aria-label="Class week"><option value="">Choose a week</option></select></div>
-  <div class="field"><label for="language">Presentation language</label><select id="language" aria-label="Presentation language"><option value="en">English</option><option value="fr">Français</option></select></div>
-  <div class="field"><label for="layout">Screen layout</label><select id="layout" aria-label="Screen layout"><option value="two-screen">Two screens — presentation / notes</option><option value="one-screen">One screen — presentation above notes</option></select></div>
-  <div class="actions"><button id="load">Start class</button></div>
-  <div id="week-summary" class="muted"></div>
-  <div id="card" class="card" hidden>
+  <div class="shell">
+    <header class="hero">
+      <div class="eyebrow">Instructor workspace</div>
+      <div class="brand"><div class="brand-mark" aria-hidden="true">C</div><h1>Course Presenter</h1></div>
+      <p class="hero-copy">Your run-of-show for the classroom: choose a week, confirm the setup, and launch the session.</p>
+    </header>
+    <section class="section" aria-labelledby="setup-heading">
+      <div class="section-head"><h2 id="setup-heading">Class setup</h2><span class="section-index">01 / 02</span></div>
+      <div class="setup">
+        <button id="set-root" class="secondary">Choose cloned courses folder</button>
+        <div id="manifest" class="muted path"></div>
+        <div id="course-title" class="course-title"></div>
+        <div class="field"><label for="week">Class week</label><div class="select-shell"><select id="week" aria-label="Class week"><option value="">Choose a week</option></select></div></div>
+        <div class="field"><label for="language">Presentation language</label><div class="select-shell"><select id="language" aria-label="Presentation language"><option value="en">English</option><option value="fr">Français</option></select></div></div>
+        <div class="field"><label for="layout">Screen layout</label><div class="select-shell"><select id="layout" aria-label="Screen layout"><option value="two-screen">Two screens · presentation / notes</option><option value="one-screen">One screen · presentation above notes</option></select></div></div>
+        <div class="actions"><button id="load" class="primary"><span class="start-label"><span>Start class</span><span class="start-arrow" aria-hidden="true">↗</span></span></button></div>
+      </div>
+    </section>
+    <div id="week-summary" class="summary"></div>
+    <section class="section" aria-labelledby="resources-heading">
+      <div class="section-head"><h2 id="resources-heading">Today's run-of-show</h2><span class="section-index">02 / 02</span></div>
+      <div id="card" class="card" hidden>
     <div id="header" class="week-title"></div>
     <p id="objective" class="objective"></p>
     <div class="resource" id="presentation-row"><span class="resource-label">Presentation</span><button id="present">Present</button></div>
     <div class="resource" id="lab-row"><span class="resource-label">Lab</span><button id="lab">Open lab</button></div>
     <div class="resource" id="quiz-row"><span class="resource-label">Quiz</span><button id="quiz">Open quiz</button></div>
     <div class="resource" id="demo-row"><span class="resource-label">Demo</span><button id="demo">Start demo</button></div>
+      </div>
+    </section>
+    <div id="status" class="status" hidden></div>
   </div>
-  <div id="status" class="status" hidden></div>
   <script nonce="${token}">
     const vscode = acquireVsCodeApi();
     const week = document.getElementById('week');
@@ -895,4 +956,8 @@ function deactivate() {
   closeSession();
 }
 
-module.exports = { activate, deactivate };
+module.exports = {
+  activate,
+  deactivate,
+  __test: { presentationHtml },
+};

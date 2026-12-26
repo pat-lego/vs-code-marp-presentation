@@ -22,7 +22,7 @@ Every new feature must include tests before it is described as working.
 - VS Code boundary: use `test/support/mock-vscode.js` to mock panels, webviews, commands, editor columns, workspace state, terminals and errors. Do not require a real VS Code window for deterministic tests.
 - Webview behavior: execute generated instructor HTML with the JSDOM harness in `test/support/extension-harness.js`. Exercise real DOM events such as button clicks and host messages. Test that outbound messages occur exactly once and that host updates do not echo back.
 - PDF behavior: use PDF.js to load a real PDF document. Every student PDF in a course matrix must load and have the same page count as its instructor slide deck.
-- Student webview boot: test the exact generated presentation HTML contract, including the bundled PDF.js source, inline PDF bytes, disableWorker true, canvas rendering path, initialization timeout and visible error path. A mocked panel test alone is not evidence that the student presentation can leave its loading state.
+- Student webview boot: test the exact generated presentation HTML contract, including the bundled PDF.js source, inline PDF bytes, an explicit vendored worker URL through GlobalWorkerOptions.workerSrc, canvas rendering, initialization timeout and visible error path. A mocked panel test alone is not evidence that the student presentation can leave its loading state.
 - Demo behavior: mock the child-process boundary and exercise every configured demo phase: `preflight`, `prepare`, `run`, `verify` and `cleanup`. Assert command routing, terminal status, output and failures without starting real Docker services in UI tests.
 - Packaging: inspect the VSIX contents and ensure all runtime assets, including `media/pdfjs/`, are included. The package command must run the complete test gate first.
 
@@ -78,6 +78,7 @@ The sidebar is a professional instructor tool, not a default HTML form. Keep the
 - free of native white form controls in dark themes;
 - built from clear hierarchy, grouped cards and a single primary action;
 - accessible with visible focus states, semantic labels and reduced-motion support;
+- keeps the current slide note above optional demo controls; large demo runbooks must be collapsed until requested or until the configured checkpoint;
 - tested for its structural and CSS contracts whenever the UI changes.
 
 ### Instructor note contract

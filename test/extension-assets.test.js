@@ -21,6 +21,7 @@ test("extension includes its icon and launch configuration", () => {
 
 test("extension includes the local PDF.js renderer", () => {
   assert.equal(fs.existsSync(path.join(root, "media", "pdfjs", "pdf.min.js")), true);
+  assert.equal(fs.existsSync(path.join(root, "media", "pdfjs", "pdf.worker.min.js")), true);
   assert.equal(fs.existsSync(path.join(root, "media", "pdfjs", "LICENSE")), true);
 });
 
@@ -59,6 +60,10 @@ test("presenter exposes the managed demo lifecycle and visible terminal", () => 
   assert.match(source, /createTerminal/);
   assert.match(source, /shell: false/);
   assert.match(source, /see terminal/);
+  assert.match(source, /id="demo-content" hidden/);
+  assert.match(source, /id="demo-toggle"/);
+  assert.match(source, /setDemoExpanded/);
+  assert.match(source, /#note-card \{ order: 4; \}/);
 });
 
 test("slide synchronization does not echo host updates back into a feedback loop", () => {
@@ -71,13 +76,14 @@ test("student presentation uses the bundled PDF.js canvas renderer", () => {
   const source = fs.readFileSync(path.join(root, "src", "extension.js"), "utf8");
   assert.match(source, /pdfJsSource/);
   assert.match(source, /pdfBase64/);
-  assert.match(source, /getDocument\(\{ data: pdfData, disableWorker: true \}\)/);
+  assert.match(source, /pdfWorkerUri/);
+  assert.match(source, /GlobalWorkerOptions\.workerSrc/);
+  assert.match(source, /getDocument\(\{ data: pdfData \}\)/);
   assert.match(source, /Uint8Array\.from\(atob/);
   assert.match(source, /canvas/);
   assert.match(source, /script-src 'nonce-\$\{token\}' \$\{webview\.cspSource\}/);
   assert.match(source, /__coursePresenterPdf/);
   assert.match(source, /did not initialize/);
-  assert.doesNotMatch(source, /pdfWorkerUri/);
   assert.doesNotMatch(source, /<script type="module"/);
   assert.doesNotMatch(source, /<iframe id="pdf"/);
 });

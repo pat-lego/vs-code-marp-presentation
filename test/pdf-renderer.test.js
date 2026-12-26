@@ -43,13 +43,16 @@ test("student presentation webview boots past loading and renders the first canv
   const extension = loadExtensionWithMock(vscode);
   const pdfPath = path.resolve(__dirname, "../../courses/INF1099/student/pdf/en/week_01/01_Week_01_Slides.pdf");
   assert.equal(fs.existsSync(pdfPath), true);
-  const html = extension.__test.presentationHtml({ cspSource: "mock-csp:" }, pdfPath);
+  const html = extension.__test.presentationHtml({
+    cspSource: "mock-csp:",
+    asWebviewUri(uri) { return "mock-webview://" + encodeURIComponent(uri.fsPath); },
+  }, pdfPath);
   const scriptMatches = [...html.matchAll(/<script nonce="[^"]*">([\s\S]*?)<\/script>/g)];
   const pdfBundle = scriptMatches.reduce((largest, current) => (
     current[1].length > largest[1].length ? current : largest
   ));
   const pdfStub = [
-    "window.pdfjsLib = {",
+    "window.pdfjsLib = { GlobalWorkerOptions: {},",
     "  getDocument() {",
     "    return {",
     "      promise: Promise.resolve({",

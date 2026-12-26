@@ -34,6 +34,7 @@ function presentationHtml(webview, pdfPath) {
   const pdfJsSource = fs.readFileSync(path.join(__dirname, "../media/pdfjs/pdf.min.js"), "utf8")
     .replaceAll("</script", "<\\/script");
   const pdfBase64 = fs.readFileSync(pdfPath).toString("base64");
+  const pdfWorkerUri = makeWebviewUri(webview, path.join(__dirname, "../media/pdfjs/pdf.worker.min.js"));
   const token = nonce();
   return `<!doctype html>
 <html lang="en">
@@ -85,6 +86,7 @@ function presentationHtml(webview, pdfPath) {
     try {
     const pdfjsLib = window.pdfjsLib;
     if (!pdfjsLib) throw new Error('PDF.js browser bundle was not loaded.');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = ${JSON.stringify(pdfWorkerUri)};
     const pdfData = Uint8Array.from(atob(${JSON.stringify(pdfBase64)}), (character) => character.charCodeAt(0));
     const viewer = document.getElementById('viewer');
     const canvas = document.getElementById('page');
@@ -124,7 +126,7 @@ function presentationHtml(webview, pdfPath) {
     window.addEventListener('resize', () => renderPage(currentIndex).catch((reason) => boot.showError(reason.message || String(reason))));
     boot.booted = true;
     window.clearTimeout(boot.timeout);
-    pdfjsLib.getDocument({ data: pdfData, disableWorker: true }).promise
+    pdfjsLib.getDocument({ data: pdfData }).promise
       .then((loadedDocument) => { documentRef = loadedDocument; return renderPage(0); })
       .catch((reason) => boot.showError(reason.message || String(reason)));
     } catch (reason) {
@@ -148,14 +150,24 @@ function notesHtml(webview, notesForSlides, context) {
   <style>
     :root { color-scheme: light dark; }
     body { font: 14px system-ui, -apple-system, sans-serif; padding: 1.5rem; line-height: 1.55; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
-    .shell { max-width: 980px; margin: 0 auto; }
+    .shell { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; }
     .eyebrow { color: var(--vscode-textLink-foreground); font-size: .72rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
     h1 { font-size: 1.45rem; line-height: 1.2; margin: .25rem 0 .3rem; }
     h2 { font-size: .88rem; letter-spacing: .04em; margin: 0 0 .5rem; text-transform: uppercase; }
     .subtle { color: var(--vscode-descriptionForeground); }
     #metadata { margin: 0 0 1.4rem; color: var(--vscode-descriptionForeground); }
-    #demo, #note-card, #checkpoint { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; background: var(--vscode-sideBar-background); }
-    #demo { border-left: 3px solid var(--vscode-charts-green); }
+    #demo, #note-card, #checkpoint { border: 1px solid var(--vscode-panel-border); border-radius: 12px; padding: .85rem 1rem; margin-bottom: .85rem; background: var(--vscode-sideBar-background); }
+    #demo { order: 6; border-left: 3px solid var(--vscode-charts-green); }
+    #checkpoint { order: 1; }
+    .slide-header { order: 2; }
+    .progress-track { order: 3; }
+    #note-card { order: 4; }
+    .controls { order: 5; }
+    .hint { order: 7; }
+    .demo-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .demo-header h2 { margin: 0 0 .2rem; }
+    #demo-toggle { width: auto; min-height: 30px; padding: .35rem .7rem; font-size: .78rem; white-space: nowrap; }
+    #demo-content { margin-top: .85rem; }
     #checkpoint { border-left: 3px solid var(--vscode-textLink-foreground); }
     #checkpoint.upcoming { border-left-color: var(--vscode-charts-yellow); }
     #checkpoint.checkpoint { border-left-color: var(--vscode-charts-green); }
@@ -177,7 +189,7 @@ function notesHtml(webview, notesForSlides, context) {
     #demo-status { color: var(--vscode-charts-green); font-size: .78rem; font-weight: 600; }
     .progress-track { height: 4px; overflow: hidden; border-radius: 99px; background: var(--vscode-progressBar-background); opacity: .35; margin-bottom: 1rem; }
     #progress-fill { height: 100%; width: 0; background: var(--vscode-progressBar-background); transition: width .15s ease; }
-    #note { white-space: pre-wrap; border-left: 3px solid var(--vscode-textLink-foreground); padding: 1.1rem 1.2rem; min-height: 12rem; font-size: 1.02rem; }
+    #note { white-space: pre-wrap; border-left: 3px solid var(--vscode-textLink-foreground); padding: .9rem 1rem; min-height: 0; font-size: .98rem; }
     .controls { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1rem; }
     button { border: 1px solid var(--vscode-button-border, transparent); border-radius: 5px; padding: .5rem .9rem; color: var(--vscode-button-foreground); background: var(--vscode-button-background); cursor: pointer; font-weight: 600; }
     button:hover { background: var(--vscode-button-hoverBackground); }
@@ -201,23 +213,27 @@ function notesHtml(webview, notesForSlides, context) {
     <div id="checkpoint-detail"></div>
   </section>
   <div id="demo">
-    <h2>Demo checkpoint</h2>
-    <div id="demo-title"></div>
-    <div id="demo-description"></div>
-    <div id="demo-requirements"></div>
-    <div id="demo-meta"></div>
-    <div class="phase-actions">
-      <button data-phase="preflight">Preflight</button>
-      <button data-phase="prepare">Prepare environment</button>
-      <button data-phase="run">Run demo</button>
-      <button data-phase="verify">Verify demo</button>
-      <button data-phase="cleanup" class="secondary">Clean up</button>
+    <div class="demo-header">
+      <div><h2>Demo checkpoint</h2><div id="demo-title"></div></div>
+      <button id="demo-toggle" class="secondary" aria-expanded="false">Show controls</button>
     </div>
-    <span id="demo-status" class="subtle"></span>
-    <div id="diagram-visual"></div>
-    <details><summary>Mermaid source</summary><pre id="diagram"></pre></details>
-    <details><summary>Talk track while services start</summary><div id="talk-track"></div></details>
-    <pre id="demo-output" hidden></pre>
+    <div id="demo-content" hidden>
+      <div id="demo-description"></div>
+      <div id="demo-requirements"></div>
+      <div id="demo-meta"></div>
+      <div class="phase-actions">
+        <button data-phase="preflight">Preflight</button>
+        <button data-phase="prepare">Prepare environment</button>
+        <button data-phase="run">Run demo</button>
+        <button data-phase="verify">Verify demo</button>
+        <button data-phase="cleanup" class="secondary">Clean up</button>
+      </div>
+      <span id="demo-status" class="subtle"></span>
+      <div id="diagram-visual"></div>
+      <details><summary>Mermaid source</summary><pre id="diagram"></pre></details>
+      <details><summary>Talk track while services start</summary><div id="talk-track"></div></details>
+      <pre id="demo-output" hidden></pre>
+    </div>
   </div>
   <div class="slide-header"><span id="progress"></span><span id="demo-status-inline" class="subtle"></span></div>
   <div class="progress-track"><div id="progress-fill"></div></div>
@@ -238,6 +254,8 @@ function notesHtml(webview, notesForSlides, context) {
     const checkpointLabel = document.getElementById('checkpoint-label');
     const checkpointDetail = document.getElementById('checkpoint-detail');
     const demo = document.getElementById('demo');
+    const demoContent = document.getElementById('demo-content');
+    const demoToggle = document.getElementById('demo-toggle');
     const demoPlan = context.demoPlan;
     const demoTitle = document.getElementById('demo-title');
     const demoDescription = document.getElementById('demo-description');
@@ -251,6 +269,12 @@ function notesHtml(webview, notesForSlides, context) {
     const progress = document.getElementById('progress');
     const progressFill = document.getElementById('progress-fill');
     const note = document.getElementById('note');
+    function setDemoExpanded(expanded) {
+      demoContent.hidden = !expanded;
+      demoToggle.setAttribute('aria-expanded', String(expanded));
+      demoToggle.textContent = expanded ? 'Hide controls' : 'Show controls';
+    }
+    demoToggle.addEventListener('click', () => setDemoExpanded(demoContent.hidden));
     metadata.textContent = context.header || 'Direct presentation';
     function renderMermaidFlow(source) {
       const nodes = new Map();
@@ -324,6 +348,7 @@ function notesHtml(webview, notesForSlides, context) {
         ? 'Demo in ' + distance + ' slide' + (distance === 1 ? '' : 's')
         : (distance === 0 ? 'Demo checkpoint — pause here' : 'Demo checkpoint passed');
       checkpointDetail.textContent = demoPlan.title || 'Classroom demo';
+      if (distance === 0) setDemoExpanded(true);
     }
     function render(nextIndex, notify = true) {
       index = Math.max(0, Math.min(nextIndex, notes.length - 1));

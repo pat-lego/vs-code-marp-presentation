@@ -71,7 +71,7 @@
   "scripts": {
     "test": "node --test",
     "test:ui": "node --test test/ui-harness.test.js",
-    "check": "node --check src/core.js && node --check src/extension.js && node --check media/pdfjs/pdf.min.js",
+    "check": "node --check src/core.js && node --check src/extension.js && node --check media/pdfjs/pdf.min.js && node --check media/pdfjs/pdf.worker.min.js",
     "test:all": "npm run check && npm test",
     "prepackage": "npm run test:all",
     "package": "vsce package"

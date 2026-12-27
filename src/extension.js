@@ -94,16 +94,13 @@ function notesHtml(webview, notesForSlides, context) {
     #demo-content { margin-top: 8px; padding: 12px; border-radius: 7px; background: var(--vscode-sideBar-background); }
     #demo-title { font-weight: 650; }
     #demo-meta { font-size: 12px; }
+    #demo-description { margin-top: 10px; }
     button { padding: 5px 11px; font: 600 12px/1.45 var(--vscode-font-family, system-ui); cursor: pointer; border: 1px solid var(--vscode-button-border, transparent); border-radius: 5px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
     button:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
     @media (max-width: 360px) { .shell { padding: 5px; } button { padding: 4px 6px; } }
     #demo-output { white-space: pre-wrap; overflow: auto; max-height: 14rem; font: .78rem ui-monospace, SFMono-Regular, monospace; background: var(--vscode-terminal-background); color: var(--vscode-terminal-foreground); border-radius: 5px; padding: .75rem; margin: .8rem 0 0; }
-    #diagram { white-space: pre-wrap; overflow: auto; font: .76rem ui-monospace, SFMono-Regular, monospace; background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); border-radius: 5px; padding: .75rem; }
-    #diagram-visual { display: grid; gap: .45rem; margin-top: .7rem; }
-    .diagram-row { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
-    .diagram-targets { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
-    .diagram-node { border: 1px solid var(--vscode-textLink-foreground); border-radius: 6px; padding: .35rem .55rem; background: var(--vscode-editor-background); font-size: .82rem; }
-    .diagram-arrow { color: var(--vscode-descriptionForeground); font-weight: 800; }
+    .source-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    #commands { font: 12px/1.6 var(--vscode-editor-font-family, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
     #talk-track { white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
     button:hover { background: var(--vscode-button-hoverBackground); }
     button.secondary { color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground); }
@@ -137,9 +134,7 @@ function notesHtml(webview, notesForSlides, context) {
     </div>
     <div id="demo-content" hidden>
       <div id="demo-title"></div>
-      <div id="demo-description"></div>
-      <div id="demo-requirements"></div>
-      <div id="demo-meta"></div>
+      <div class="source-row" id="source-actions"></div>
       <div class="phase-actions">
         <button data-phase="preflight">Preflight</button>
         <button data-phase="prepare">Prepare environment</button>
@@ -147,8 +142,13 @@ function notesHtml(webview, notesForSlides, context) {
         <button data-phase="verify">Verify demo</button>
         <button data-phase="cleanup" class="secondary">Clean up</button>
       </div>
-      <div id="diagram-visual"></div>
-      <details><summary>${fr ? 'Code Mermaid' : 'Mermaid source'}</summary><pre id="diagram"></pre></details>
+      <details><summary>${fr ? 'Commandes et fichiers de configuration' : 'Commands and setup files'}</summary>
+        <pre id="commands"></pre>
+        <div class="source-row" id="setup-actions"></div>
+      </details>
+      <div id="demo-description"></div>
+      <div id="demo-requirements"></div>
+      <div id="demo-meta"></div>
       <details><summary>${fr ? 'Pendant le démarrage' : 'Talk track while services start'}</summary><div id="talk-track"></div></details>
       <pre id="demo-output" hidden></pre>
     </div>
@@ -168,8 +168,6 @@ function notesHtml(webview, notesForSlides, context) {
     const demoDescription = document.getElementById('demo-description');
     const demoRequirements = document.getElementById('demo-requirements');
     const demoMeta = document.getElementById('demo-meta');
-    const diagram = document.getElementById('diagram');
-    const diagramVisual = document.getElementById('diagram-visual');
     const talkTrack = document.getElementById('talk-track');
     const demoOutput = document.getElementById('demo-output');
     const demoStatus = document.getElementById('demo-status');
@@ -199,44 +197,16 @@ function notesHtml(webview, notesForSlides, context) {
     }
     demoToggle.addEventListener('click', () => setDemoExpanded(demoContent.hidden));
     progress.title = context.header || 'Direct presentation';
-    function renderMermaidFlow(source) {
-      const nodes = new Map();
-      const edges = new Map();
-      for (const line of String(source || '').split('\\n')) {
-        const definition = line.match(/^\\s*([A-Za-z0-9_]+)\\s*(?:\\[\\((.*?)\\)\\]|\\[(.*?)\\])/);
-        if (definition) nodes.set(definition[1], (definition[2] || definition[3] || definition[1]).replace(/\\\\n/g, ' '));
-        const edge = line.match(/^\\s*([A-Za-z0-9_]+)\\s*-->\\s*([A-Za-z0-9_]+)/);
-        if (edge) {
-          if (!edges.has(edge[1])) edges.set(edge[1], []);
-          if (!edges.get(edge[1]).includes(edge[2])) edges.get(edge[1]).push(edge[2]);
-        }
-      }
-      if (!edges.size) {
-        diagramVisual.textContent = 'Open Mermaid source below to inspect this diagram.';
-        return;
-      }
-      for (const [from, targets] of edges) {
-        const row = document.createElement('div');
-        row.className = 'diagram-row';
-        const fromNode = document.createElement('span');
-        fromNode.className = 'diagram-node';
-        fromNode.textContent = nodes.get(from) || from;
-        row.appendChild(fromNode);
-        const arrow = document.createElement('span');
-        arrow.className = 'diagram-arrow';
-        arrow.textContent = '→';
-        row.appendChild(arrow);
-        const targetGroup = document.createElement('div');
-        targetGroup.className = 'diagram-targets';
-        for (const target of targets) {
-          const targetNode = document.createElement('span');
-          targetNode.className = 'diagram-node';
-          targetNode.textContent = nodes.get(target) || target;
-          targetGroup.appendChild(targetNode);
-        }
-        row.appendChild(targetGroup);
-        diagramVisual.appendChild(row);
-      }
+    function sourceButton(key, label, setup = false) {
+      const source = context.files[key === 'folder' ? 'demo' : key === 'sqlFolder' ? 'sql' : key];
+      if (!source) return;
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.className = 'secondary';
+      button.dataset.source = key;
+      button.title = source;
+      button.addEventListener('click', () => vscode.postMessage({ type: 'openDemoSource', key }));
+      document.getElementById(setup ? 'setup-actions' : 'source-actions').appendChild(button);
     }
     if (!demoPlan) {
       demo.remove();
@@ -256,8 +226,14 @@ function notesHtml(webview, notesForSlides, context) {
       const duration = demoPlan.durationMinutes ? demoPlan.durationMinutes + ' minute' + (demoPlan.durationMinutes === 1 ? '' : 's') : '';
       const ownership = demoPlan.managedProject ? (fr ? 'Projet · ' : 'Managed project · ') + demoPlan.managedProject : '';
       demoMeta.textContent = [duration, ownership].filter(Boolean).join(' · ');
-      diagram.textContent = demoPlan.diagramSource || 'No Mermaid diagram has been configured.';
-      renderMermaidFlow(demoPlan.diagramSource || '');
+      sourceButton('sql', fr ? 'Ouvrir le SQL' : 'Open SQL');
+      sourceButton('demo', fr ? 'Voir le code de la démo' : 'Open demo code');
+      sourceButton('folder', fr ? 'Dossier du code' : 'Show code folder');
+      sourceButton('sqlFolder', fr ? 'Dossier SQL' : 'Show SQL folder', true);
+      for (const key of ['setup', 'editor', 'compose', 'checks']) {
+        if (context.files[key]) sourceButton(key, context.files[key].split('/').pop(), true);
+      }
+      document.getElementById('commands').textContent = context.commands;
       talkTrack.textContent = (demoPlan.talkTrack || []).join('\\n');
       for (const button of document.querySelectorAll('[data-phase]')) {
         button.addEventListener('click', () => {
@@ -767,6 +743,31 @@ async function runDemoPhase(phase) {
   }
 }
 
+async function openDemoSource(current, key) {
+  const allowed = ["demo", "sql", "folder", "sqlFolder", "setup", "editor", "compose", "checks"];
+  if (!allowed.includes(key)) return;
+  const demo = current.resolved?.demo;
+  const source = demo?.sourceFiles?.[key === "folder" ? "demo" : key === "sqlFolder" ? "sql" : key];
+  if (!source) return;
+  try {
+    const root = fs.realpathSync(current.manifestRoot);
+    const file = fs.realpathSync(resolveManifestPath(root, source));
+    resolveManifestPath(root, file);
+    const uri = vscode.Uri.file(file);
+    if (key === "folder" || key === "sqlFolder") return await vscode.commands.executeCommand("revealFileInOS", uri);
+    const document = await vscode.workspace.openTextDocument(uri);
+    const options = { viewColumn: current.notesPanel.viewColumn, preview: false };
+    if (key === "demo" && demo.entryPoint) {
+      const line = document.getText().split(/\r?\n/).findIndex(text => text.startsWith("def " + demo.entryPoint + "("));
+      if (line < 0) throw new Error("Missing entry point " + demo.entryPoint);
+      options.selection = new vscode.Range(line, 0, line, 0);
+    }
+    if (session === current) await vscode.window.showTextDocument(document, options);
+  } catch (error) {
+    vscode.window.showErrorMessage("Cannot open " + source + ". " + error.message);
+  }
+}
+
 function runDemo() {
   return runDemoPhase("run");
 }
@@ -805,16 +806,9 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
     // The panels still open if a host does not expose the editor-layout command.
   }
   const demoPlan = resolved ? resolveDemoPlan(resolved.demo, process.platform) : null;
-  if (demoPlan && demoPlan.diagram && manifestRoot) {
-    try {
-      const diagramPath = resolveManifestPath(manifestRoot, demoPlan.diagram);
-      demoPlan.diagramSource = fs.existsSync(diagramPath)
-        ? fs.readFileSync(diagramPath, "utf8")
-        : `Mermaid diagram not found: ${demoPlan.diagram}`;
-    } catch (error) {
-      demoPlan.diagramSource = `Could not read Mermaid diagram: ${error.message}`;
-    }
-  }
+  const files = resolved?.demo?.sourceFiles || {};
+  const commands = demoPlan ? Object.entries(demoPlan.phases)
+    .flatMap(([phase, steps]) => steps.map(step => phase + "  ·  " + formatCommand(step))).join("\n") : "";
   const previous = session;
   session = {
     notes,
@@ -853,12 +847,13 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
   session.notesPanel.webview.html = notesHtml(session.notesPanel.webview, notes, {
     header,
     demoPlan,
-    references, language,
+    references, language, files, commands,
     warnings: buildEventWarnings(demoPlan, resolved?.events, notes.length, language),
   });
   session.notesPanel.webview.onDidReceiveMessage((message) => {
     if (session !== current) return;
     if (message && message.type === "setIndex") updateViews(message.index);
+    if (message?.type === "openDemoSource") return openDemoSource(current, message.key);
     if (message?.type === "openSource" && message.index === current.currentIndex && Number.isInteger(message.source)) {
       const item = references[current.currentIndex]?.[message.source];
       if (item) return vscode.env.openExternal(vscode.Uri.parse(item.url));

@@ -65,6 +65,26 @@ async function exerciseEverySlide(notesPanel, expectedNotes, label, unit, langua
   assert.equal(dom.window.document.querySelector("#talk-track").textContent, script.talkTrack.join("\n"));
   assert.equal(dom.window.document.querySelector("#demo-title").textContent, script.title);
   assert.equal(dom.window.document.querySelector("#demo-description").textContent, script.description);
+  assert.equal(dom.window.document.querySelector("#diagram-visual"), null);
+  dom.window.document.querySelector("#demo-toggle").click();
+  const files = unit.demo.sourceFiles;
+  assert.match(dom.window.document.querySelector("#commands").textContent, /tooling\/demo.py --week/);
+  for (const key of ["sql", "demo", "setup", "editor", "compose", "checks", "folder", "sqlFolder"]) {
+    dom.window.document.querySelector('[data-source="' + key + '"]').click();
+    await new Promise(resolve => setImmediate(resolve));
+    const file = path.join(courseRoot, files[key === "folder" ? "demo" : key === "sqlFolder" ? "sql" : key]);
+    if (key === "folder" || key === "sqlFolder") {
+      assert.equal(state.layoutCommands.at(-1).name, "revealFileInOS");
+      assert.equal(state.layoutCommands.at(-1).args[0].fsPath, file);
+    } else {
+      const { doc, options } = state.documents.at(-1);
+      assert.equal(doc.uri.fsPath, file);
+      assert.equal(options.viewColumn, notesPanel.viewColumn);
+      if (key === "demo") assert.ok(doc.getText().split("\n")[options.selection.line].startsWith("def " + unit.demo.entryPoint + "("));
+    }
+  }
+  dom.window.document.querySelector("#demo-toggle").click();
+  outbound.length = 0;
   const checkCue = number => {
     const expected = expectedWarning(unit, number, language);
     assert.equal(cue.textContent, expected, label + " warning " + number);

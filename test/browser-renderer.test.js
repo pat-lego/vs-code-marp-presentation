@@ -187,6 +187,21 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
             await viewer.evaluate(data => window.dispatchEvent(new MessageEvent("message", { data })), message);
           }
           await waitForPage(viewer, index + 1);
+          const preview = distance === 1 || unit.events?.some(e => e.label === "Restore demo" && e.triggerSlide === index + 2);
+          if (preview) {
+            const colors = await viewer.evaluate(() => {
+              const canvas = document.querySelector("#page");
+              const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+              let blue = 0, result = 0;
+              for (let i = 0; i < data.length; i += 4) {
+                const r = data[i], g = data[i+1], b = data[i+2];
+                if (r >= 220 && r <= 235 && g > r && b >= 250) blue++;
+                if ((r < 225 && g > 235 && b > 220 && b < 242) || (r > 245 && g > 226 && b < 230)) result++;
+              }
+              return { blue, result };
+            });
+            assert.ok(colors.blue > 150 && colors.result > 150, label + " missing diagram nodes " + JSON.stringify(colors));
+          }
           if (key === "week-01" && !index && language === "en") await assertUprightCover(viewer);
           states++;
         }
@@ -207,5 +222,5 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
     }
   }
   assert.equal(states, 2 * pages);
-  assert.equal(pages, 636, "Update the reviewed course baseline if pages change");
+  assert.equal(pages, 666, "Update the reviewed course baseline if pages change");
 });

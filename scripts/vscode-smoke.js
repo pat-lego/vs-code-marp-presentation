@@ -159,6 +159,17 @@ async function run(language, layout) {
     console.log("Verified", version, language, layout, "1 → 2 → burst → 5 → 4 → 3 → 2 → 1", capture);
     if (live) {
       await notes.click("#demo-toggle");
+      assert.equal(await notes.locator("#diagram-visual").count(), 0);
+      await notes.locator("#source-actions").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(work, "SourceActions.png"), scale: "css" });
+      await notes.click('[data-source="sql"]');
+      await page.getByRole("tab", { name: /week-01.sql/ }).first().waitFor();
+      await page.getByRole("tab", { name: /Instructor Notes/ }).first().click();
+      await notes.click('[data-source="demo"]');
+      await page.getByRole("tab", { name: /demo.py/ }).first().waitFor();
+      await page.locator(".monaco-editor .view-lines").filter({ hasText: /def\s+connections\(/ }).first().waitFor();
+      await page.screenshot({ path: path.join(work, "DemoCode.png"), scale: "css" });
+      await page.getByRole("tab", { name: /Instructor Notes/ }).first().click();
       await notes.click('[data-phase="prepare"]');
       await page.locator(".part.panel .xterm:visible").first().waitFor({ state: "visible", timeout: 30000 });
       await notes.waitForFunction(() => /complete|failed/.test(document.querySelector("#demo-status").textContent),
@@ -167,6 +178,12 @@ async function run(language, layout) {
       await page.screenshot({ path: path.join(work, "Terminal.png"), scale: "css" });
       assert.equal(await notes.locator("#demo-status").textContent(), "prepare complete", output.slice(-600));
       assert.match(output, /READY .*Week 01 SQL attached to PostgreSQL/);
+      await notes.click('[data-phase="cleanup"]');
+      await notes.waitForFunction(() => /cleanup (complete|failed)/.test(document.querySelector("#demo-status").textContent),
+        null, { timeout: 120000 });
+      assert.equal(await notes.locator("#demo-status").textContent(), "cleanup complete");
+      assert.match(await notes.locator("#demo-output").textContent(), /verified zero containers[\s\S]*Verified free ports/);
+      await page.screenshot({ path: path.join(work, "Cleanup.png"), scale: "css" });
       console.log("Verified live DBeaver preparation through the installed VSIX", path.join(work, "editor"));
       return;
     }
@@ -187,6 +204,11 @@ async function run(language, layout) {
   } finally {
     await browser?.close();
     child.kill();
+    if (live) {
+      execFileSync("python3", ["-B", "tooling/bootstrap.py", "cleanup"], {
+        cwd: root, stdio: "inherit", timeout: 120000, env: { ...process.env, INF1099_REVIEW: "1" }
+      });
+    }
   }
 }
 

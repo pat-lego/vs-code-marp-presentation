@@ -28,14 +28,14 @@ The coordinate syntax is a deep-link and automation interface, not the normal cl
 The demo controls are deliberately explicit:
 
 - **Preflight** checks Docker Desktop, the daemon, Compose configuration and required host ports.
-- **Prepare environment** recycles only the course's managed Compose project, starts services, waits for readiness, applies migrations and seeds synthetic data.
+- **Prepare environment** recycles the course's managed Compose projects, starts services, waits for readiness, applies migrations and seeds synthetic data.
 - **Run demo** executes the short classroom example.
 - **Verify demo** checks that the services are still healthy.
-- **Clean up** stops only the managed project and preserves its named volumes.
+- **Clean up** stops only the managed projects and preserves their named volumes.
 
 If Docker is not installed or the daemon is not running, the terminal and VS Code error message say what to fix. If a required port is occupied by an unrelated process, the setup stops before changing anything and names the conflicting port. The plugin never runs manifest commands through a shell and never stops arbitrary Docker containers.
 
-The notes view includes the demo description, requirements, a simple visual preview plus the original Mermaid source, and a localized talk track for the time while containers start. The instructor remains in control of the explanation; the extension keeps the delivery sequence and demo state visible.
+The notes view includes the demo description, requirements, source files, the exact commands and a localized talk track for the time while containers start. The instructor remains in control of the explanation; the extension keeps the delivery sequence and demo state visible.
 
 ### Screen layout
 
@@ -98,7 +98,8 @@ A demo can use the legacy `steps` list, but new courses should declare explicit 
   "triggerSlide": 14,
   "durationMinutes": 15,
   "managedProject": "my-course-classroom",
-  "diagram": "tooling/demos/classroom-environment.mmd",
+  "sourceFiles": { "sql": "tooling/demos/week-01.sql", "demo": "tooling/demo.py", "setup": "tooling/bootstrap.py", "editor": "tooling/dbeaver.py", "compose": "tooling/docker-compose.yml" },
+  "entryPoint": "connections",
   "talkTrack": ["Explain the architecture while the services become ready."],
   "phases": {
     "preflight": [{ "label": "Check prerequisites", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["preflight"] } }],
@@ -110,7 +111,7 @@ A demo can use the legacy `steps` list, but new courses should declare explicit 
 }
 ```
 
-`triggerSlide` is one-based and gives the instructor a pause point. `diagram` is resolved relative to the course root and is shown with its Mermaid source in the notes view. `managedProject` documents the cleanup boundary; the demo script itself must enforce that same boundary.
+The one-based `triggerSlide` points to the demo. Put the rendered Mermaid diagram immediately before that page in each student PDF. The presenter displays the PDF directly. Keep execution controls private.
 
 ## Instructor event countdowns
 
@@ -183,4 +184,8 @@ Choose a week and **Start demo**. From an open presentation use **Demo tools →
 
 Use **Execute SQL Script** in the selected PostgreSQL tab when ready. Weekly scripts are opened without being executed. Switch to the configured MySQL connection for comparison. **Run demo** runs the native checks, including MongoDB, in the terminal. **Present** alone opens the slides and notes. Set `demo.translations.fr` with `title`, `description` and `talkTrack` to localize the demo without changing any commands. Other courses can add their own editor launcher after database readiness in `demo.phases.prepare`.
 
-The optional macOS integration test `npm run test:vscode -- --live-demo` starts the review Compose project, clicks Prepare in an isolated VS Code profile and checks the terminal and editor status. Close the test DBeaver window and run `INF1099_REVIEW=1 python3 tooling/bootstrap.py cleanup` from INF1099 afterward.
+### Inspect the demo
+
+Expand **Demo tools**. **Open SQL** opens the weekly file in the instructor editor group. **Open demo code** jumps to the Python function called by Run demo. **Show code folder** reveals the Python script in the system file manager. **Show SQL folder** under the commands section reveals the weekly SQL file. **Commands and setup files** shows each command before execution and opens configuration and startup scripts. The source controls use manifest paths within the course root. Return to Instructor Notes to continue.
+
+INF1099 reserves separate review ports. **Clean up** checks the classroom and rehearsal projects, preserves volumes and reports any remaining container or port conflict. The optional macOS test `npm run test:vscode -- --live-demo` opens source tabs, clicks Prepare in an isolated VS Code profile and checks the terminal, editor and cleanup. Close the resulting test DBeaver window.

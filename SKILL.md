@@ -37,7 +37,7 @@ For every course supported by the extension, exhaustive UI coverage must iterate
 - student PDF page count versus instructor slide count;
 - presentation, lab, quiz and demo availability as declared by the manifest.
 
-For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 56 presentation sessions, 1,272 slide states, 56 demo sessions and 280 mocked demo phases.
+For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 56 presentation sessions, 1,332 slide states, 56 demo sessions and 280 mocked demo phases.
 
 ### Commands
 
@@ -69,7 +69,7 @@ The extension currently provides:
 - bold instructor-only countdowns for demo.triggerSlide and unit.events, including weeks without managed demos;
 - visible demo lifecycle controls and a named VS Code terminal;
 - Docker/Compose/port preflight errors and managed demo cleanup;
-- Mermaid source, compact diagram preview and localized talk track;
+- student PDF diagrams, instructor source actions and localized talk track;
 - portable coordinate deep links for automation and command-palette use.
 
 Every item in this list needs a regression test when changed.
@@ -129,7 +129,7 @@ npm install
 npm run test:all
 npm run package
 npm run test:vscode
-code --install-extension vs-code-marp-presentation-0.6.0.vsix --force
+code --install-extension vs-code-marp-presentation-0.7.0.vsix --force
 ```
 
 The VSIX is a build artifact and is ignored by Git. Reload VS Code after replacing an installed build.
@@ -151,3 +151,5 @@ Do not add a new feature by editing only the generated HTML and then relying on 
 Verify separate localized note text and HTTPS source actions for every slide in both layouts. Check that the instructor can expand citations, that navigation resets the list, and that the student view receives neither notes nor links. Treat slide cues and sources as text. Only the host may resolve validated reference IDs.
 
 Test sequential preparation success and failure, including delays before the terminal opens. Verify that a failed bootstrap blocks the editor, a failed editor never yields completion and switching weeks cannot carry a pending phase to the next week. Run `npm run test:vscode -- --all` against the packaged VSIX. With the INF1099 lab ports available, use `npm run test:vscode -- --live-demo` for a separate review Compose project and a real DBeaver window. Inspect the visible terminal, READY line and active database. Clean up that review project and close only its editor.
+
+For every demo, verify the preceding student PDF page contains visible diagram nodes in both languages and layouts. Do not draw static diagram labels as controls in notes. Exercise source, SQL, configuration and OS reveal actions, and verify that code opens in the instructor group. Test both stale review containers and unrelated port conflicts. Rehearsals must use separate host ports, clean up even after a failed assertion, and leave an active classroom untouched. Require zero containers and a successful port check before claiming cleanup.

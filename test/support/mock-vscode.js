@@ -109,6 +109,7 @@ function createMockVscode() {
     panels: [],
     terminals: [],
     opened: [],
+    documents: [],
     spawned: [],
     errors: [],
     providers: new Map(),
@@ -116,6 +117,7 @@ function createMockVscode() {
 
   const vscode = {
     EventEmitter,
+    Range: class { constructor(line) { this.line = line; } },
     env: { openExternal: uri => state.opened.push(uri) },
     Uri: {
       parse: value => value,
@@ -145,7 +147,7 @@ function createMockVscode() {
       showInputBox: async () => undefined,
       showQuickPick: async () => undefined,
       openTextDocument: async (filePath) => ({ uri: { fsPath: filePath } }),
-      showTextDocument: async () => undefined,
+      showTextDocument: async (doc, options) => state.documents.push({ doc, options }),
     },
     commands: {
       registerCommand: (name, handler) => {
@@ -159,6 +161,7 @@ function createMockVscode() {
       },
     },
     workspace: {
+      openTextDocument: async uri => ({ uri, getText: () => require("node:fs").readFileSync(uri.fsPath, "utf8") }),
       workspaceFolders: [],
     },
     __state: state,

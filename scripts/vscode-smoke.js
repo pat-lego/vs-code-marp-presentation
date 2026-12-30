@@ -1,5 +1,5 @@
 "use strict";
-const { expectedWarning } = require("../test/support/event-expectations");
+const { expectedWarning, displayedNote } = require("../test/support/event-expectations");
 
 const assert = require("node:assert/strict");
 const { execFileSync, spawn } = require("node:child_process");
@@ -46,7 +46,7 @@ async function checkSlide(student, notes, expected, language, number) {
   assert.equal(await student.locator("#error").textContent(), "");
   assert.equal(await student.locator("#loading").isVisible(), false);
   assert.equal(await student.locator("#page").isVisible(), true);
-  assert.equal(await notes.locator("#note").textContent(), expected[number - 1]);
+  assert.equal(await notes.locator("#note").textContent(), displayedNote(expected[number - 1]));
   assert.equal(await notes.locator("#progress").textContent(), (language === "fr" ? "Diapositive " + number + " sur " : "Slide " + number + " of ") + expected.length);
   assert.ok(await notes.locator("#note").evaluate(el => {
     const bounds = el.getBoundingClientRect();
@@ -102,7 +102,7 @@ async function checkDeck(session, unit, capture) {
       return cue.textContent;
     });
     assert.equal(status, expectedWarning(unit, number, language));
-    if (capture && number === unit.demo.triggerSlide - 5) await capture();
+    if (capture && number === unit.demos[0].triggerSlide - 5) await capture();
   }
   return expected.length;
 }
@@ -139,7 +139,21 @@ async function run(language, layout) {
     const { student, notes, expected } = first;
     await assertUprightCover(student);
     assert.equal(await notes.locator("#demo-content").isVisible(), false);
+    for (const [frame, selector] of [[student, "#page"], [notes, "#note"]]) {
+      await frame.click(selector);
+      await page.keyboard.press("Space");
+      await checkSlide(student, notes, expected, language, 2);
+      await page.keyboard.press("Backspace");
+      await checkSlide(student, notes, expected, language, 1);
+    }
     await notes.click("#next");
+    await checkSlide(student, notes, expected, language, 2);
+    await page.keyboard.press("Space");
+    await checkSlide(student, notes, expected, language, 3);
+    assert.equal(await notes.locator("#note strong").count(), 1);
+    assert.equal(await notes.locator("#note em").count(), 1);
+    await page.screenshot({ path: path.join(work, "Question-" + language + "-" + layout + ".png"), scale: "css" });
+    await page.keyboard.press("Backspace");
     await checkSlide(student, notes, expected, language, 2);
     // Make the host deliver several messages while a page can still be painting.
     await notes.evaluate(() => {

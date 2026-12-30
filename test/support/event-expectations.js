@@ -4,6 +4,9 @@
 function expectedWarning(unit, number, language) {
   const schedule = [...(unit.events || [])];
   if (unit.demo) schedule.unshift({ triggerSlide: unit.demo.triggerSlide, label: "Demo" });
+  for (const [i, demo] of (unit.demos || []).entries()) {
+    schedule.push({triggerSlide: demo.triggerSlide, label: i ? demo.translations?.[language]?.title || demo.title : "Demo"});
+  }
   return schedule.sort((a, b) => a.triggerSlide - b.triggerSlide)
     .filter(e => e.triggerSlide >= number && e.triggerSlide <= number + 5)
     .map(({ label, triggerSlide }) => {
@@ -20,4 +23,8 @@ function expectedWarning(unit, number, language) {
     }).join("  ·  ");
 }
 
-module.exports = { expectedWarning };
+function displayedNote(text) {
+  return text.split("\n").map(line => line.replace(/^(\*{1,2})(.+)\1$/, "$2")).join("\n");
+}
+
+module.exports = { expectedWarning, displayedNote };

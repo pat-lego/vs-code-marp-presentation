@@ -82,6 +82,12 @@ function startStudentRenderer(encodedWorker, encodedPdf, expectedPages) {
     void drain();
   }
 
+  document.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        event.isComposing || ![" ", "Backspace", "ArrowRight", "ArrowLeft"].includes(event.key)) return;
+    event.preventDefault();
+    if (!event.repeat) vscode?.postMessage({ type: "navigate", delta: [" ", "ArrowRight"].includes(event.key) ? 1 : -1 });
+  });
   window.addEventListener("message", ({ data }) => {
     if (data?.type !== "setPage" || !Number.isInteger(data.index) || data.index === index) return;
     index = data.index;

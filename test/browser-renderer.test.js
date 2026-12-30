@@ -1,5 +1,5 @@
 "use strict";
-const { expectedWarning } = require("./support/event-expectations");
+const { expectedWarning, displayedNote } = require("./support/event-expectations");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -171,11 +171,11 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
               nav: [nav.left, nav.top], warning: !checkpoint || checkpoint.hidden ? "" : checkpoint.textContent,
               demo: Boolean(document.querySelector("#demo-content")?.getClientRects().length) };
           }, index > 0);
-          assert.equal(state.text, expected[index], label);
+          assert.equal(state.text, displayedNote(expected[index]), label);
           assert.ok(state.fits, label);
           nextPosition ??= state.nav;
           assert.deepEqual(state.nav, nextPosition, label);
-          const distance = unit.demo?.triggerSlide - index - 1;
+          const distance = unit.demos.find(d => d.triggerSlide > index)?.triggerSlide - index - 1;
           assert.equal(state.warning, expectedWarning(unit, index + 1, language), label);
           assert.ok(state.cueFits, label);
           assert.equal(state.demo, distance === 0, label);

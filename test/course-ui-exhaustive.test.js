@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const { expectedWarning } = require("./support/event-expectations");
+const { expectedWarning, displayedNote } = require("./support/event-expectations");
 const { extractNotesBySlide } = require("../src/core");
 const { createMockVscode } = require("./support/mock-vscode");
 const {
@@ -17,7 +17,7 @@ const courseRoot = path.resolve(__dirname, "../../courses/INF1099");
 const manifestPath = path.join(courseRoot, "course.json");
 const languages = ["en", "fr"];
 const layouts = ["two-screen", "one-screen"];
-const phases = ["preflight", "prepare", "run", "verify", "cleanup"];
+const phases = ["preflight", "prepare", "run", "verify", "stop", "cleanup"];
 
 function resolveWeekKey(key) {
   const match = String(key).match(/(\d{1,2})$/);
@@ -61,16 +61,25 @@ async function openCourseWeek(api, vscode, language, layout, weekKey) {
 async function exerciseEverySlide(notesPanel, expectedNotes, label, unit, language, links, state) {
   const { dom, outbound } = executeNotesWebview(notesPanel, message => notesPanel.webview.receiveMessage(message));
   const cue = dom.window.document.querySelector("#note-card > strong#checkpoint");
-  const script = language === "fr" ? unit.demo.translations.fr : unit.demo;
+  for (const [i, demo] of unit.demos.entries()) {
+  const select = dom.window.document.querySelector("#demo-select");
+  select.value = String(i);
+  select.dispatchEvent(new dom.window.Event("change"));
+  const script = language === "fr" ? demo.translations.fr : demo;
   assert.equal(dom.window.document.querySelector("#talk-track").textContent, script.talkTrack.join("\n"));
   assert.equal(dom.window.document.querySelector("#demo-title").textContent, script.title);
   assert.equal(dom.window.document.querySelector("#demo-description").textContent, script.description);
   assert.equal(dom.window.document.querySelector("#diagram-visual"), null);
   dom.window.document.querySelector("#demo-toggle").click();
-  const files = unit.demo.sourceFiles;
-  assert.match(dom.window.document.querySelector("#commands").textContent, /tooling\/demo.py --week/);
+  const files = demo.sourceFiles;
+  assert.match(dom.window.document.querySelector("#commands").textContent, /bootstrap\.py run --demo/);
   for (const key of ["sql", "demo", "setup", "editor", "compose", "checks", "folder", "sqlFolder"]) {
-    dom.window.document.querySelector('[data-source="' + key + '"]').click();
+    const button = dom.window.document.querySelector('[data-source="' + key + '"]');
+    if (!files[key === "folder" ? "demo" : key === "sqlFolder" ? "sql" : key]) {
+      assert.equal(button, null);
+      continue;
+    }
+    button.click();
     await new Promise(resolve => setImmediate(resolve));
     const file = path.join(courseRoot, files[key === "folder" ? "demo" : key === "sqlFolder" ? "sql" : key]);
     if (key === "folder" || key === "sqlFolder") {
@@ -80,10 +89,13 @@ async function exerciseEverySlide(notesPanel, expectedNotes, label, unit, langua
       const { doc, options } = state.documents.at(-1);
       assert.equal(doc.uri.fsPath, file);
       assert.equal(options.viewColumn, notesPanel.viewColumn);
-      if (key === "demo") assert.ok(doc.getText().split("\n")[options.selection.line].startsWith("def " + unit.demo.entryPoint + "("));
+      if (key === "demo") assert.ok(doc.getText().split("\n")[options.selection.line].startsWith("def " + demo.entryPoint + "("));
     }
   }
   dom.window.document.querySelector("#demo-toggle").click();
+  select.value = "0";
+  select.dispatchEvent(new dom.window.Event("change"));
+  }
   outbound.length = 0;
   const checkCue = number => {
     const expected = expectedWarning(unit, number, language);
@@ -95,7 +107,14 @@ async function exerciseEverySlide(notesPanel, expectedNotes, label, unit, langua
   assert.equal(dom.window.document.querySelector("#progress").textContent, progress(1), `${label}: initial slide`);
   for (let index = 0; index < expectedNotes.length; index += 1) {
     assert.equal(dom.window.document.querySelector("#progress").textContent, progress(index + 1), `${label}: progress ${index + 1}`);
-    assert.equal(dom.window.document.querySelector("#note").textContent, expectedNotes[index], `${label}: note ${index + 1}`);
+    assert.equal(dom.window.document.querySelector("#note").textContent, displayedNote(expectedNotes[index]), `${label}: note ${index + 1}`);
+    const question = expectedNotes[index].split("\n").find(l => l.startsWith("**"));
+    if (question) {
+      assert.equal(dom.window.document.querySelector("#note strong").textContent, displayedNote(question));
+      assert.ok(dom.window.document.querySelector("#note em").textContent.trim());
+    }
+    const selected = unit.demos.find(d => d.triggerSlide === index + 1);
+    if (selected) assert.equal(dom.window.document.querySelector("#demo-select").selectedIndex, unit.demos.indexOf(selected));
     checkCue(index + 1);
     const section = dom.window.document.querySelector("#sources");
     assert.equal(section.hidden, !links[index].length);
@@ -135,13 +154,16 @@ async function exerciseEverySlide(notesPanel, expectedNotes, label, unit, langua
   dom.window.close();
 }
 
-async function exerciseDemoPhases(api, notesPanel, label) {
+async function exerciseDemoPhases(api, notesPanel, label, i) {
   for (const phase of phases) {
     notesPanel.webview.messages.length = 0;
     const { dom, outbound } = executeNotesWebview(notesPanel, (message) => {
       if (message.type === "runDemoPhase") return notesPanel.webview.receiveMessage(message);
       return undefined;
     });
+    const select = dom.window.document.querySelector("#demo-select");
+    select.value = String(i);
+    select.dispatchEvent(new dom.window.Event("change"));
     dom.window.document.querySelector("#demo-toggle").click();
     assert.equal(dom.window.document.querySelector("#demo-content").hidden, false);
     const button = dom.window.document.querySelector(`[data-phase="${phase}"]`);
@@ -196,16 +218,28 @@ test("INF1099 exhaustive UI validation covers every slide, language, layout and 
         assert.ok(!presentation.webview.html.includes('id="sources"'));
         const links = Object.values(refs.slides[unitKey]).map(row => row.ids.map(id => refs.sources[id].url));
         await exerciseEverySlide(notes, expectedNotes, `${unitKey}/${language}/${layout}`, unit, language, links, vscode.__state);
+        for (const kind of ["assignment", "quiz", "lab"]) {
+          if (!unit[kind]) continue;
+          await api.courseProvider.openResource(kind);
+          const { doc, options } = vscode.__state.documents.at(-1);
+          assert.equal(doc.uri.fsPath, path.join(courseRoot, unit[kind][language]));
+          assert.equal(options, notes.viewColumn);
+        }
         presentationCount += 1;
         slideStates += expectedNotes.length;
-        if (unit.demo) {
+        for (const [i, demo] of unit.demos.entries()) {
+          const start = vscode.__state.spawned.length;
           assert.match(notes.webview.html, language === "en" ? /Demo checkpoint/ : /Démo maintenant/);
-          await exerciseDemoPhases(api, notes, `${unitKey}/${language}/${layout}`);
-          const calls = vscode.__state.spawned.filter(s => s.args.includes("tooling/dbeaver.py"));
-          assert.equal(calls.length, demoCount + 1);
-          assert.deepEqual(calls.at(-1).args.slice(-2), ["--week", String(Number(weekKey))]);
-          const output = vscode.__state.terminals.at(-1).output;
-          assert.match(output, /bootstrap.py prepare[\s\S]+dbeaver.py --week [0-9]+[\s\S]+PREPARE complete/);
+          await exerciseDemoPhases(api, notes, weekKey, i);
+          const spawned = vscode.__state.spawned.slice(start);
+          const calls = spawned.filter(s => s.args.includes("tooling/dbeaver.py"));
+          assert.deepEqual(spawned.filter(s => s.args.includes("tooling/bootstrap.py")).map(s => s.args.slice(-3)),
+            phases.map(phase => [phase, "--demo", demo.id]));
+          assert.equal(calls.length, Number(Boolean(demo.sourceFiles.editor)));
+          if (calls.length) {
+            assert.deepEqual(calls.at(-1).args.slice(-2), ["--week", String(Number(weekKey))]);
+            assert.match(vscode.__state.terminals.at(-1).output, /bootstrap.py prepare[\s\S]+dbeaver.py --week [0-9]+[\s\S]+PREPARE complete/);
+          }
           demoCount += 1;
           demoPhaseExecutions += phases.length;
         }
@@ -214,7 +248,7 @@ test("INF1099 exhaustive UI validation covers every slide, language, layout and 
   }
 
   assert.equal(presentationCount, Object.keys(manifest.units).length * languages.length * layouts.length);
-  assert.equal(demoCount, Object.values(manifest.units).filter((unit) => unit.demo).length * languages.length * layouts.length);
+  assert.equal(demoCount, Object.values(manifest.units).flatMap(unit => unit.demos).length * languages.length * layouts.length);
   assert.equal(vscode.__state.errors.length, 0, `Unexpected UI errors: ${vscode.__state.errors.join(" | ")}`);
   assert.ok(vscode.__state.spawned.length > 0, "Demo phases did not invoke the mocked process boundary");
   console.log(`Exhaustive coverage: ${presentationCount} presentation sessions, ${slideStates} slide states, ${demoCount} demo sessions, ${demoPhaseExecutions} mocked demo phases.`);

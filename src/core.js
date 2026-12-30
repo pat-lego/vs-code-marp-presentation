@@ -5,7 +5,7 @@ const path = require("node:path");
 const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 const SLIDE_SEPARATOR = /\r?\n---\r?\n/;
 const SPEAKER_NOTES = /<!--\s*Speaker notes \((?:English only|en|fr)\):\s*([\s\S]*?)\s*-->/gi;
-const DEMO_PHASES = ["preflight", "prepare", "run", "verify", "cleanup"];
+const DEMO_PHASES = ["preflight", "prepare", "run", "verify", "stop", "cleanup"];
 const PRESENTATION_LAYOUTS = ["two-screen", "one-screen"];
 
 /** Split a Marp Markdown document into front matter and slide bodies. */
@@ -182,6 +182,14 @@ function resolveCourseCoordinate(manifest, coordinate, requestedLanguage) {
     if (typeof value === "string") return value;
     return value[language] || value.en || value.fr || null;
   };
+  const demos = (week.demos ?? (week.demo ? [week.demo] : []))
+    .map(demo => localizeDemo(demo, language))
+    .sort((a, b) => a.triggerSlide - b.triggerSlide);
+  if (demos.length > 1 && (new Set(demos.map(d => d.id)).size !== demos.length ||
+      demos.some((d, i) => !d.id || !Number.isInteger(d.triggerSlide) || d.triggerSlide < 1 ||
+        d.triggerSlide === demos[i - 1]?.triggerSlide))) {
+    throw new Error("Provide a distinct ID and trigger slide for every demo");
+  }
   return {
     courseId: manifestCourse,
     weekNumber: parsed.weekNumber,
@@ -195,7 +203,8 @@ function resolveCourseCoordinate(manifest, coordinate, requestedLanguage) {
     presentation,
     lab: localized(week.lab),
     quiz: localized(week.quiz),
-    demo: localizeDemo(week.demo, language),
+    demos, demo: demos[0] || null,
+    assignment: localized(week.assignment),
     events: Array.isArray(week.events) ? week.events : [],
   };
 }
@@ -297,6 +306,7 @@ function resolveDemoPlan(demo, platform = process.platform) {
     id: demo.id || "course-demo",
     title: demo.title || demo.description || "Classroom demo",
     description: demo.description || "Run the prepared classroom demonstration.",
+    services: [...(demo.services || []), ...(demo.tools || [])],
     requirements: Array.isArray(demo.requirements) ? demo.requirements : [],
     urls: Array.isArray(demo.urls) ? demo.urls : [],
     diagram: typeof demo.diagram === "string" ? demo.diagram : null,

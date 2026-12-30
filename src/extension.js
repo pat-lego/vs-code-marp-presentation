@@ -84,6 +84,8 @@ function notesHtml(webview, notesForSlides, context) {
     #progress-fill { height: 100%; background: var(--vscode-progressBar-background); }
     #note { white-space: pre-wrap; font-size: 15px; line-height: 1.48; }
     #note::first-line { font-weight: 650; }
+    #note::before { content: "${fr ? "Objectif" : "Goal"}  ·  "; color: var(--vscode-descriptionForeground); }
+    #note .term { font-weight: 650; text-decoration: underline; text-decoration-color: var(--vscode-textLink-foreground); text-underline-offset: 3px; }
     #sources { margin: 4px 0 0; font-size: 12px; }
     #sources button { color: var(--vscode-textLink-foreground); background: transparent; text-align: left; padding: 3px 8px; }
     #sources button:hover { text-decoration: underline; }
@@ -92,6 +94,8 @@ function notesHtml(webview, notesForSlides, context) {
     #checkpoint { display: block; margin-bottom: 4px; color: var(--vscode-editorWarning-foreground, currentColor); font-weight: 700; font-variant-numeric: tabular-nums; white-space: pre-wrap; }
     #demo-status, #demo-description, #demo-requirements, #demo-meta { color: var(--vscode-descriptionForeground); }
     #demo-content { margin-top: 8px; padding: 12px; border-radius: 7px; background: var(--vscode-sideBar-background); }
+    #demo-select { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); max-width: 100%; padding: 5px; margin-bottom: 6px; }
+    #note strong { color: var(--vscode-textLink-foreground); font-weight: 700; }
     #demo-title { font-weight: 650; }
     #demo-meta { font-size: 12px; }
     #demo-description { margin-top: 10px; }
@@ -133,6 +137,7 @@ function notesHtml(webview, notesForSlides, context) {
       <span id="demo-status" role="status"></span>
     </div>
     <div id="demo-content" hidden>
+      <select id="demo-select" aria-label="${fr ? 'Démonstration' : 'Demo'}" hidden></select>
       <div id="demo-title"></div>
       <div class="source-row" id="source-actions"></div>
       <div class="phase-actions">
@@ -140,6 +145,7 @@ function notesHtml(webview, notesForSlides, context) {
         <button data-phase="prepare">Prepare environment</button>
         <button data-phase="run">Run demo</button>
         <button data-phase="verify">Verify demo</button>
+        <button data-phase="stop" class="secondary">Stop</button>
         <button data-phase="cleanup" class="secondary">Clean up</button>
       </div>
       <details><summary>${fr ? 'Commandes et fichiers de configuration' : 'Commands and setup files'}</summary>
@@ -163,7 +169,10 @@ function notesHtml(webview, notesForSlides, context) {
     const demo = document.getElementById('demo');
     const demoContent = document.getElementById('demo-content');
     const demoToggle = document.getElementById('demo-toggle');
-    const demoPlan = context.demoPlan;
+    const choices = context.choices;
+    const selector = document.getElementById('demo-select');
+    let demoPlan, active = -1, busy = false;
+    const history = new Map();
     const demoTitle = document.getElementById('demo-title');
     const demoDescription = document.getElementById('demo-description');
     const demoRequirements = document.getElementById('demo-requirements');
@@ -198,31 +207,42 @@ function notesHtml(webview, notesForSlides, context) {
     demoToggle.addEventListener('click', () => setDemoExpanded(demoContent.hidden));
     progress.title = context.header || 'Direct presentation';
     function sourceButton(key, label, setup = false) {
-      const source = context.files[key === 'folder' ? 'demo' : key === 'sqlFolder' ? 'sql' : key];
+      const source = choices[active].files[key === 'folder' ? 'demo' : key === 'sqlFolder' ? 'sql' : key];
       if (!source) return;
       const button = document.createElement('button');
       button.textContent = label;
       button.className = 'secondary';
       button.dataset.source = key;
       button.title = source;
-      button.addEventListener('click', () => vscode.postMessage({ type: 'openDemoSource', key }));
+      button.addEventListener('click', () => vscode.postMessage({ type: 'openDemoSource', key, demoIndex: active }));
       document.getElementById(setup ? 'setup-actions' : 'source-actions').appendChild(button);
     }
-    if (!demoPlan) {
-      demo.remove();
-    } else {
-      setDemoExpanded(false);
+    function selectDemo(position) {
+      if (position === active || !choices[position]) return;
+      active = position;
+      selector.value = String(active);
+      demoPlan = choices[active].plan;
+      const state = history.get(active);
+      demoOutput.textContent = state?.output || '';
+      demoOutput.hidden = !demoOutput.textContent;
+      demoStatus.textContent = state?.label || '';
+      for (const id of ['source-actions', 'setup-actions']) document.getElementById(id).replaceChildren();
+      for (const button of document.querySelectorAll('[data-phase]')) {
+        button.hidden = !demoPlan.phases[button.dataset.phase].length;
+      }
+      document.querySelector('[data-phase="prepare"]').textContent = 'Prepare environment';
       const editor = demoPlan.phases.prepare.some(step => step.args.some(arg => typeof arg === 'string' && arg.endsWith('dbeaver.py')));
       if (fr) {
-        const names = { preflight: 'Vérifier les prérequis', prepare: 'Préparer', run: 'Lancer la démo', verify: 'Vérifier la démo', cleanup: 'Arrêter les services' };
+        const names = { preflight: 'Vérifier les prérequis', prepare: 'Préparer', run: 'Lancer la démo', verify: 'Vérifier la démo', stop: 'Arrêter', cleanup: 'Nettoyer' };
         for (const button of document.querySelectorAll('[data-phase]')) button.textContent = names[button.dataset.phase];
       }
       if (editor) document.querySelector('[data-phase="prepare"]').textContent = fr ? 'Préparer et ouvrir DBeaver' : 'Prepare and open DBeaver';
       demoTitle.textContent = demoPlan.title || 'Classroom demo';
       demoDescription.textContent = demoPlan.description || '';
-      demoRequirements.textContent = demoPlan.requirements && demoPlan.requirements.length
+      demoRequirements.textContent = demoPlan.requirements.length
         ? (fr ? 'Prérequis · ' : 'Required · ') + demoPlan.requirements.join(', ')
         : 'Required services are defined by the demo preflight.';
+      if (demoPlan.services.length) demoRequirements.textContent += ' · ' + demoPlan.services.join(', ');
       const duration = demoPlan.durationMinutes ? demoPlan.durationMinutes + ' minute' + (demoPlan.durationMinutes === 1 ? '' : 's') : '';
       const ownership = demoPlan.managedProject ? (fr ? 'Projet · ' : 'Managed project · ') + demoPlan.managedProject : '';
       demoMeta.textContent = [duration, ownership].filter(Boolean).join(' · ');
@@ -231,14 +251,23 @@ function notesHtml(webview, notesForSlides, context) {
       sourceButton('folder', fr ? 'Dossier du code' : 'Show code folder');
       sourceButton('sqlFolder', fr ? 'Dossier SQL' : 'Show SQL folder', true);
       for (const key of ['setup', 'editor', 'compose', 'checks']) {
-        if (context.files[key]) sourceButton(key, context.files[key].split('/').pop(), true);
+        if (choices[active].files[key]) sourceButton(key, choices[active].files[key].split('/').pop(), true);
       }
-      document.getElementById('commands').textContent = context.commands;
+      document.getElementById('commands').textContent = choices[active].commands;
       talkTrack.textContent = (demoPlan.talkTrack || []).join('\\n');
+    }
+    if (!choices.length) demo.remove();
+    else {
+      choices.forEach(({plan}, i) => selector.add(new Option(plan.triggerSlide + ' · ' + plan.title, i)));
+      selector.hidden = choices.length < 2;
+      selector.addEventListener('change', () => selectDemo(Number(selector.value)));
+      selectDemo(0);
+      setDemoExpanded(false);
       for (const button of document.querySelectorAll('[data-phase]')) {
         button.addEventListener('click', () => {
           button.disabled = true;
-          vscode.postMessage({ type: 'runDemoPhase', phase: button.dataset.phase });
+          button.blur();
+          vscode.postMessage({ type: 'runDemoPhase', phase: button.dataset.phase, demoIndex: active });
         });
       }
     }
@@ -246,7 +275,11 @@ function notesHtml(webview, notesForSlides, context) {
       const warning = context.warnings[slideNumber - 1];
       checkpoint.hidden = !warning;
       checkpoint.textContent = warning;
-      if (demoPlan) setDemoExpanded(demoPlan.triggerSlide === slideNumber);
+      if (demoPlan) {
+        const target = choices.findLastIndex(({plan}) => plan.triggerSlide <= slideNumber + 1);
+        selectDemo(Math.max(0, target));
+        setDemoExpanded(demoPlan.triggerSlide === slideNumber);
+      }
     }
     function render(nextIndex, notify = true) {
       const target = Math.max(0, Math.min(nextIndex, notes.length - 1));
@@ -258,30 +291,59 @@ function notesHtml(webview, notesForSlides, context) {
       progress.textContent = (fr ? 'Diapositive ' : 'Slide ') + (index + 1) + (fr ? ' sur ' : ' of ') + notes.length;
       showSources();
       progressFill.style.width = (((index + 1) / notes.length) * 100) + '%';
-      note.textContent = notes[index] || 'No speaker note was found for this slide.';
+      note.replaceChildren();
+      // Render only authored whole-line emphasis. Never parse instructor text as HTML.
+      notes[index].split('\\n').forEach((line, i) => {
+        if (i) note.append('\\n');
+        const width = line.startsWith('**') && line.endsWith('**') ? 2
+          : line.startsWith('*') && line.endsWith('*') ? 1 : 0;
+        if (!width) {
+          if (!i) return note.append(line);
+          for (const text of line.split(/(\\b(?:[A-Z]{2,}(?:_[A-Z]+)*|[a-z]+_[a-z_]+|[a-z]+[A-Z][a-zA-Z]+)\\b)/g)) {
+            if (!text) continue;
+            if (!/^[a-zA-Z_]{2,}$/.test(text)) { note.append(text); continue; }
+            const term = document.createElement('span');
+            term.className = 'term';
+            term.textContent = text;
+            note.append(term);
+          }
+          return;
+        }
+        const part = document.createElement(width === 2 ? 'strong' : 'em');
+        part.textContent = line.slice(width, -width);
+        note.append(part);
+      });
       renderCheckpoint(index + 1);
       if (notify) vscode.postMessage({ type: 'setIndex', index });
     }
     document.getElementById('previous').addEventListener('click', () => render(index - 1));
     document.getElementById('next').addEventListener('click', () => render(index + 1));
     document.addEventListener('keydown', (event) => {
-      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
-      if (event.key === ' ' && event.target.closest?.('button, summary')) return;
-      if (event.key === 'ArrowLeft') { event.preventDefault(); render(index - 1); }
-      if (event.key === 'ArrowRight' || event.key === ' ') { event.preventDefault(); render(index + 1); }
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey ||
+          event.isComposing || event.target.closest?.('input, textarea, select, [contenteditable]')) return;
+      if (![' ', 'Backspace', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      if (event.key === ' ' && event.target.closest?.('summary, button:not(#next):not(#previous), a')) return;
+      event.preventDefault();
+      if (!event.repeat) render(index + ([' ', 'ArrowRight'].includes(event.key) ? 1 : -1));
     });
     window.addEventListener('message', (event) => {
       if (!event.data) return;
       if (event.data.type === 'setIndex') render(event.data.index, false);
-      if (event.data.type === 'demoOutput') {
-        demoOutput.hidden = false;
-        demoOutput.textContent += event.data.text;
-      }
-      if (event.data.type === 'demoStatus') {
-        for (const button of document.querySelectorAll('[data-phase]')) {
-          button.disabled = Boolean(event.data.running);
+      if (['demoOutput', 'demoStatus'].includes(event.data.type)) {
+        const key = event.data.demoIndex ?? active;
+        const state = history.get(key) || {output: '', label: ''};
+        if (event.data.type === 'demoOutput') state.output += event.data.text;
+        else {
+          busy = Boolean(event.data.running);
+          for (const button of document.querySelectorAll('[data-phase]')) button.disabled = busy;
+          state.label = event.data.label;
         }
-        demoStatus.textContent = event.data.label;
+        history.set(key, state);
+        if (active === key) {
+          demoStatus.textContent = state.label;
+          demoOutput.hidden = !state.output;
+          demoOutput.textContent = state.output;
+        }
       }
     });
     render(0, false);
@@ -291,7 +353,7 @@ function notesHtml(webview, notesForSlides, context) {
 }
 
 function sendDemoMessage(message) {
-  if (session && session.notesPanel) session.notesPanel.webview.postMessage(message);
+  if (session && session.notesPanel) session.notesPanel.webview.postMessage({ ...message, demoIndex: session.runningIndex });
 }
 
 function updateViews(index) {
@@ -408,6 +470,7 @@ function sidebarHtml(webview) {
     <p id="objective" class="objective"></p>
     <div class="resource" id="presentation-row"><span class="resource-label">Presentation</span><button id="present">Present</button></div>
     <div class="resource" id="lab-row"><span class="resource-label">Lab</span><button id="lab">Open lab</button></div>
+    <div class="resource" id="assignment-row"><span class="resource-label">Assignment</span><button id="assignment">Open assignment</button></div>
     <div class="resource" id="quiz-row"><span class="resource-label">Quiz</span><button id="quiz">Open quiz</button></div>
     <div class="resource" id="demo-row"><span class="resource-label">Demo</span><button id="demo">Start demo</button></div>
       </div>
@@ -424,13 +487,14 @@ function sidebarHtml(webview) {
     const card = document.getElementById('card');
     const status = document.getElementById('status');
     const manifest = document.getElementById('manifest');
-    const rows = { lab: document.getElementById('lab-row'), quiz: document.getElementById('quiz-row'), demo: document.getElementById('demo-row') };
+    const rows = { assignment: document.getElementById('assignment-row'), lab: document.getElementById('lab-row'), quiz: document.getElementById('quiz-row'), demo: document.getElementById('demo-row') };
     document.getElementById('set-root').addEventListener('click', () => vscode.postMessage({ type: 'setRoot' }));
     document.getElementById('load').addEventListener('click', () => {
       if (week.value) vscode.postMessage({ type: 'loadWeek', week: week.value, language: language.value, layout: layout.value });
     });
     document.getElementById('present').addEventListener('click', () => vscode.postMessage({ type: 'present' }));
     document.getElementById('lab').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'lab' }));
+    document.getElementById('assignment').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'assignment' }));
     document.getElementById('quiz').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'quiz' }));
     document.getElementById('demo').addEventListener('click', () => vscode.postMessage({ type: 'demo' }));
     window.addEventListener('message', (event) => {
@@ -515,9 +579,10 @@ class CourseNavigatorProvider {
         label: `Week ${weekKey} · ${title}`,
         title,
         objective: localized(unit.objective, manifest.defaultLanguage || "en"),
+        hasAssignment: Boolean(unit.assignment),
         hasLab: Boolean(unit.lab),
         hasQuiz: Boolean(unit.quiz),
-        hasDemo: Boolean(unit.demo),
+        hasDemo: Boolean(unit.demos?.length || unit.demo),
       };
     }).sort((left, right) => left.weekKey.localeCompare(right.weekKey, undefined, { numeric: true }));
     const resolved = this.current && {
@@ -526,6 +591,7 @@ class CourseNavigatorProvider {
       language: this.current.resolved.language,
       objective: this.current.resolved.objective,
       presentation: true,
+      assignment: Boolean(this.current.resolved.assignment),
       lab: Boolean(this.current.resolved.lab),
       quiz: Boolean(this.current.resolved.quiz),
       demo: Boolean(this.current.resolved.demo),
@@ -622,8 +688,8 @@ class CourseNavigatorProvider {
     if (!this.current || !this.current.resolved[resource]) return;
     try {
       const resourcePath = resolveManifestPath(this.current.manifestRoot, this.current.resolved[resource]);
-      const document = await vscode.workspace.openTextDocument(resourcePath);
-      await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
+      const document = await vscode.workspace.openTextDocument(vscode.Uri.file(resourcePath));
+      await vscode.window.showTextDocument(document, session?.notesPanel?.viewColumn || vscode.ViewColumn.One);
     } catch (error) {
       vscode.window.showErrorMessage(`Could not open ${resource}: ${error.message}`);
     }
@@ -712,13 +778,15 @@ function runCommand(step, cwd, terminalState) {
   });
 }
 
-async function runDemoPhase(phase) {
+async function runDemoPhase(phase, demoIndex = 0) {
   if (!session || !session.resolved || session.demoRunning) return;
-  if (!["preflight", "prepare", "run", "verify", "cleanup"].includes(phase)) return;
-  const plan = resolveDemoPlan(session.resolved.demo, process.platform);
+  if (!["preflight", "prepare", "run", "verify", "stop", "cleanup"].includes(phase)) return;
+  if (!Number.isInteger(demoIndex)) return;
+  const plan = resolveDemoPlan(session.resolved.demos[demoIndex], process.platform);
   const steps = plan ? plan.phases[phase] || [] : [];
   if (!steps.length) return;
   const current = session;
+  current.runningIndex = demoIndex;
   current.demoRunning = true;
   const terminalState = ensureDemoTerminal();
   sendDemoMessage({ type: "demoStatus", running: true, label: `${phase} running in the VS Code terminal...` });
@@ -743,10 +811,10 @@ async function runDemoPhase(phase) {
   }
 }
 
-async function openDemoSource(current, key) {
+async function openDemoSource(current, key, demoIndex = 0) {
   const allowed = ["demo", "sql", "folder", "sqlFolder", "setup", "editor", "compose", "checks"];
   if (!allowed.includes(key)) return;
-  const demo = current.resolved?.demo;
+  const demo = current.resolved?.demos[demoIndex];
   const source = demo?.sourceFiles?.[key === "folder" ? "demo" : key === "sqlFolder" ? "sql" : key];
   if (!source) return;
   try {
@@ -805,10 +873,12 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
   } catch {
     // The panels still open if a host does not expose the editor-layout command.
   }
-  const demoPlan = resolved ? resolveDemoPlan(resolved.demo, process.platform) : null;
-  const files = resolved?.demo?.sourceFiles || {};
-  const commands = demoPlan ? Object.entries(demoPlan.phases)
-    .flatMap(([phase, steps]) => steps.map(step => phase + "  ·  " + formatCommand(step))).join("\n") : "";
+  const choices = (resolved?.demos || []).map(d => {
+    const plan = resolveDemoPlan(d);
+    const commands = Object.entries(plan.phases)
+      .flatMap(([phase, steps]) => steps.map(step => phase + "  ·  " + formatCommand(step))).join("\n");
+    return { plan, files: d.sourceFiles || {}, commands };
+  });
   const previous = session;
   session = {
     notes,
@@ -839,6 +909,10 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
   // while switching decks so a late close cannot undo the selected split.
   if (previous) closeSession(previous);
   current.presentationPanel.webview.onDidReceiveMessage((message) => {
+    if (session === current && message?.type === "navigate" && [-1, 1].includes(message.delta)) {
+      updateViews(current.currentIndex + message.delta);
+      current.notesPanel.webview.postMessage({ type: "setIndex", index: current.currentIndex });
+    }
     if (session === current && message?.type === "viewerReady") {
       current.presentationPanel?.webview.postMessage({ type: "setPage", index: current.currentIndex });
     }
@@ -846,19 +920,19 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
   current.presentationPanel.webview.html = presentationHtml(pdfPath, notes.length);
   session.notesPanel.webview.html = notesHtml(session.notesPanel.webview, notes, {
     header,
-    demoPlan,
-    references, language, files, commands,
-    warnings: buildEventWarnings(demoPlan, resolved?.events, notes.length, language),
+    choices, references, language,
+    warnings: buildEventWarnings(choices[0]?.plan, [...(resolved?.events || []),
+      ...choices.slice(1).map(({plan}) => ({ triggerSlide: plan.triggerSlide, label: plan.title }))], notes.length, language),
   });
   session.notesPanel.webview.onDidReceiveMessage((message) => {
     if (session !== current) return;
     if (message && message.type === "setIndex") updateViews(message.index);
-    if (message?.type === "openDemoSource") return openDemoSource(current, message.key);
+    if (message?.type === "openDemoSource") return openDemoSource(current, message.key, message.demoIndex);
     if (message?.type === "openSource" && message.index === current.currentIndex && Number.isInteger(message.source)) {
       const item = references[current.currentIndex]?.[message.source];
       if (item) return vscode.env.openExternal(vscode.Uri.parse(item.url));
     }
-    if (message && message.type === "runDemoPhase") runDemoPhase(message.phase);
+    if (message && message.type === "runDemoPhase") runDemoPhase(message.phase, message.demoIndex);
   });
   session.notesPanel.onDidDispose(() => {
     if (session === current) closeSession();

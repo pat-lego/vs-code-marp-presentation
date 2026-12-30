@@ -20,17 +20,21 @@ The coordinate syntax is a deep-link and automation interface, not the normal cl
 2. Open the Course Presenter icon in the Activity Bar.
 3. Choose **Choose cloned courses folder** and select the repository root.
 4. Select the class week and presentation language, then choose **Start class**.
-5. Review the objective and resource card. It explicitly marks Presentation, Lab, Quiz and Demo as available or not applicable.
+5. Review the objective and resource card. It explicitly marks Presentation, Lab, Assignment, Quiz and Demo as available or not applicable.
 6. Choose **Present**. The student PDF and localized instructor notes open in the selected layout.
 7. Use **Previous** and **Next** or the arrow keys in Instructor Notes. Space advances when focus is on the note. **Demo tools** sits below the current note. A bold reminder above your notes counts down from **Demo in 5 slides** to **Demo in 1 slide**. On arrival you see **Demo checkpoint**. The reminder follows your position when you move backward or skip ahead. Students never see it.
-8. At the checkpoint, pause and use the demo controls. **Prepare environment** opens a visible integrated terminal and runs the managed setup while the notes view shows the Mermaid architecture and talk track.
+8. At the checkpoint, pause and use the demo controls. **Prepare environment** opens a visible integrated terminal and runs the managed setup while the student PDF shows the diagram on the preceding page.
 
-The demo controls are deliberately explicit:
+Use **Space** to advance and **Backspace** to return with the PDF or instructor pane focused. Arrow keys and buttons stay available. Focused form controls and keyboard-activated controls retain their usual behavior. The instructor sees a goal and a teaching point, or a **question** followed by an *answer*. Use whole-line Markdown emphasis inside the private Marp comment.
+
+A week can declare a `demos` array. Give each object a unique ID, a one-based trigger, service names, files and six phases. The presenter selects the matching demo on its preview page. Use the selector to rehearse any demo at any time. Switching slides never runs code. Legacy single-demo courses still work.
+
 
 - **Preflight** checks Docker Desktop, the daemon, Compose configuration and required host ports.
 - **Prepare environment** recycles the course's managed Compose projects, starts services, waits for readiness, applies migrations and seeds synthetic data.
 - **Run demo** executes the short classroom example.
 - **Verify demo** checks that the services are still healthy.
+- **Stop** stops the selected services while keeping the containers.
 - **Clean up** stops only the managed projects and preserves their named volumes.
 
 If Docker is not installed or the daemon is not running, the terminal and VS Code error message say what to fix. If a required port is occupied by an unrelated process, the setup stops before changing anything and names the conflicting port. The plugin never runs manifest commands through a shell and never stops arbitrary Docker containers.
@@ -87,26 +91,29 @@ The current INF1099 course manifest is at `course.json` in the course repository
 
 ## Demo manifest contract
 
-A demo can use the legacy `steps` list, but new courses should declare explicit lifecycle phases:
+Put each entry in the unit’s `demos` array. For example, the first PostgreSQL lesson can run the following six phases without an external editor.
 
 ```json
 {
-  "id": "classroom-environment",
+  "id": "week-01",
+  "services": ["postgres"],
+  "tools": [],
   "title": "Classroom database environment",
   "description": "Start the local services used in this week's discussion.",
   "requirements": ["Docker Desktop", "Python 3"],
-  "triggerSlide": 14,
+  "triggerSlide": 15,
   "durationMinutes": 15,
-  "managedProject": "my-course-classroom",
-  "sourceFiles": { "sql": "tooling/demos/week-01.sql", "demo": "tooling/demo.py", "setup": "tooling/bootstrap.py", "editor": "tooling/dbeaver.py", "compose": "tooling/docker-compose.yml" },
+  "managedProject": "inf1099-classroom-week-01",
+  "sourceFiles": { "sql": "tooling/demos/week-01.sql", "demo": "tooling/demos/week-01/demo.py", "setup": "tooling/bootstrap.py", "compose": "tooling/docker-compose.yml" },
   "entryPoint": "connections",
   "talkTrack": ["Explain the architecture while the services become ready."],
   "phases": {
-    "preflight": [{ "label": "Check prerequisites", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["preflight"] } }],
-    "prepare": [{ "label": "Start the environment", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["prepare"] } }],
-    "run": [{ "label": "Run the classroom example", "command": { "runtime": "python", "script": "tooling/demo.py" } }],
-    "verify": [{ "label": "Verify services", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["verify"] } }],
-    "cleanup": [{ "label": "Stop managed services", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["cleanup"] } }]
+    "preflight": [{ "label": "Check prerequisites", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["preflight", "--demo", "week-01"] } }],
+    "prepare": [{ "label": "Start the environment", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["prepare", "--demo", "week-01"] } }],
+    "run": [{ "label": "Run the classroom example", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["run", "--demo", "week-01"] } }],
+    "verify": [{ "label": "Verify services", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["verify", "--demo", "week-01"] } }],
+    "stop": [{ "label": "Stop services", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["stop", "--demo", "week-01"] } }],
+    "cleanup": [{ "label": "Remove managed containers", "command": { "runtime": "python", "script": "tooling/bootstrap.py", "arguments": ["cleanup", "--demo", "week-01"] } }]
   }
 }
 ```
@@ -115,7 +122,7 @@ The one-based `triggerSlide` points to the demo. Put the rendered Mermaid diagra
 
 ## Instructor event countdowns
 
-The presenter automatically uses the unit's `demo.triggerSlide`. For breaks, quizzes, workshops or manual demonstrations, add an optional `events` list beside `demo` in the same week in `course.json`.
+The presenter automatically uses the unit's `demos[].triggerSlide`. For breaks, quizzes, workshops or manual demonstrations, add an optional `events` list beside `demo` in the same week in `course.json`.
 
 ```json
 {
@@ -182,10 +189,10 @@ French decks use `Speaker notes (fr):`. Older `Speaker notes (English only):` co
 
 Choose a week and **Start demo**. From an open presentation use **Demo tools → Prepare and open DBeaver**. Leave Docker running and install DBeaver Desktop and Python 3 before class. The integrated terminal runs each manifest command in sequence. Wait for **READY** and **PREPARE complete**. A failed command stops the sequence and leaves its output visible.
 
-Use **Execute SQL Script** in the selected PostgreSQL tab when ready. Weekly scripts are opened without being executed. Switch to the configured MySQL connection for comparison. **Run demo** runs the native checks, including MongoDB, in the terminal. **Present** alone opens the slides and notes. Set `demo.translations.fr` with `title`, `description` and `talkTrack` to localize the demo without changing any commands. Other courses can add their own editor launcher after database readiness in `demo.phases.prepare`.
+Use **Execute SQL Script** in the selected PostgreSQL tab when ready. Weekly scripts are opened without being executed. MongoDB-only and monitoring demos skip DBeaver. **Run demo** runs the native checks, including MongoDB, in the terminal. **Present** alone opens the slides and notes. Set `demo.translations.fr` with `title`, `description` and `talkTrack` to localize the demo without changing any commands. Other courses can add their own editor launcher after database readiness in `demo.phases.prepare`.
 
 ### Inspect the demo
 
 Expand **Demo tools**. **Open SQL** opens the weekly file in the instructor editor group. **Open demo code** jumps to the Python function called by Run demo. **Show code folder** reveals the Python script in the system file manager. **Show SQL folder** under the commands section reveals the weekly SQL file. **Commands and setup files** shows each command before execution and opens configuration and startup scripts. The source controls use manifest paths within the course root. Return to Instructor Notes to continue.
 
-INF1099 reserves separate review ports. **Clean up** checks the classroom and rehearsal projects, preserves volumes and reports any remaining container or port conflict. The optional macOS test `npm run test:vscode -- --live-demo` opens source tabs, clicks Prepare in an isolated VS Code profile and checks the terminal, editor and cleanup. Close the resulting test DBeaver window.
+INF1099 uses a separate project per demo and reserves separate review ports. **Clean up** checks the classroom and rehearsal projects, preserves volumes and reports any remaining container or port conflict. The optional macOS test `npm run test:vscode -- --live-demo` opens source tabs, clicks Prepare in an isolated VS Code profile and checks the terminal, editor and cleanup. Close the resulting test DBeaver window.

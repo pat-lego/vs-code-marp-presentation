@@ -79,3 +79,31 @@ test("UI fixture is self-contained for contributors and CI", () => {
   assert.equal(fs.existsSync(path.resolve(__dirname, "fixtures/course/instructor.md")), true);
   assert.equal(fs.existsSync(path.resolve(__dirname, "fixtures/course/student.pdf")), true);
 });
+
+test("Space and Backspace work in both views, respect focus, modifiers, repeats and boundaries", async () => {
+  const vscode = createMockVscode();
+  const extension = loadExtensionWithMock(vscode);
+  await loadFixture(extension, vscode, "one-screen");
+  const [pdf, panel] = vscode.__state.panels.slice(-2);
+  const { dom, outbound } = executeNotesWebview(panel);
+  const doc = dom.window.document;
+  const key = (key, opts = {}, target = doc.body) =>
+    target.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...opts }));
+  key("Backspace");
+  key(" ", { repeat: true });
+  key(" ", { ctrlKey: true });
+  key(" ", {}, doc.body.appendChild(doc.createElement("input")));
+  key("Backspace", {}, doc.body.appendChild(doc.createElement("textarea")));
+  assert.equal(outbound.length, 0);
+  key(" ", {}, doc.querySelector("#previous"));
+  key(" ");
+  key("Backspace");
+  assert.deepEqual(outbound.map(m => m.index), [1, 0]);
+  for (const delta of [1, -1]) {
+    await pdf.webview.receiveMessage({ type: "navigate", delta });
+    assert.equal(panel.webview.messages.at(-1).index, delta > 0 ? 1 : 0);
+    assert.equal(pdf.webview.messages.at(-1).index, panel.webview.messages.at(-1).index);
+  }
+  dom.window.close();
+  extension.deactivate();
+});

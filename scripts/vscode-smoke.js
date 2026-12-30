@@ -17,6 +17,7 @@ const root = path.resolve(__dirname, "../../courses/INF1099");
 const manifest = path.join(root, "course.json");
 const { units } = require(manifest);
 const packages = process.argv.includes("--packages");
+const matrix = process.argv.includes("--live-all");
 const live = process.argv.includes("--live-demo");
 const exhaustive = process.argv.includes("--all");
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "presenter-smoke-"));
@@ -141,7 +142,7 @@ async function run(language, layout) {
     "--skip-welcome", "--skip-release-notes", "--disable-updates",
     "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
     "--extensionDevelopmentPath=" + path.join(__dirname, "smoke-host")], {
-    env: { ...process.env, ...(live ? { INF1099_REVIEW: "1", INF1099_REVIEW_EDITOR: path.join(work, "editor") } : {}), PRESENTER_MANIFEST: manifest, PRESENTER_VERSION: version },
+    env: { ...process.env, ...(live || matrix ? { INF1099_REVIEW: "1", INF1099_REVIEW_EDITOR: path.join(work, "editor") } : {}), PRESENTER_MANIFEST: manifest, PRESENTER_VERSION: version },
     stdio: ["ignore", "ignore", "pipe"],
   });
   let logs = "", browser, page;
@@ -160,6 +161,11 @@ async function run(language, layout) {
       }
     });
     const sidebar = await findFrame(page, "#week option[value='01']");
+    if (matrix) {
+      const { liveMatrix } = require("./live-matrix");
+      return await liveMatrix(page, units, key => openWeek(page, sidebar, key, language, layout),
+        work, until, process.argv.slice(process.argv.indexOf("--live-all") + 1));
+    }
     const first = await openWeek(page, sidebar, "week-01", language, layout);
     const { student, notes, expected } = first;
     await assertUprightCover(student);
@@ -273,6 +279,7 @@ async function run(language, layout) {
   } finally {
     await browser?.close();
     child.kill();
+    child.stderr.destroy();
     if (live) {
       execFileSync("python3", ["-B", "demo.py", "cleanup"], {
         cwd: path.join(root, units["week-01"].demos[0].folder), stdio: "inherit", timeout: 120000, env: { ...process.env, INF1099_REVIEW: "1" }
@@ -284,7 +291,7 @@ async function run(language, layout) {
 async function main() {
   console.log("Test profile and screenshots", work);
   await run("en", "one-screen");
-  if (live || packages) return;
+  if (live || packages || matrix) return;
   await run("fr", "two-screen");
   if (exhaustive) {
     await run("fr", "one-screen");

@@ -181,3 +181,11 @@ French decks use `Speaker notes (fr):`. Older `Speaker notes (English only):` co
 Check Week 1 slides 17, 28 and 33 for connection, constraints and indexing. Week 4 has monitoring and recovery on slides 13 and 19. Each other teaching week has one demo. Course 0 has none.
 
 Run `npm run test:vscode -- --packages` to exercise folder switching, export and terminal access in a disposable workspace.
+
+## Live classroom release test
+
+Run `npm run test:vscode -- --live-all` in the plugin repository on macOS with Docker, DBeaver, Python 3.10+ and the current packaged VSIX. This opens an isolated VS Code profile, installs the VSIX, and selects each English demo checkpoint in one-screen mode. It exports through the UI, presses Prepare, Run, Verify, Stop and Clean up, then checks Compose resources and terminal receipts. Do not reuse a running test project. To repeat one demo, append its ID, for example `week-04-restore`.
+
+In the printed test profile, `exports` holds copies of the actual ZIPs from Downloads. Keep the per-phase logs and verification screenshots. Check the SQL editor file against the selected demo and the database port against the published port. Close only the test DBeaver workspaces when finished.
+
+For the student pass, set `INF1099_EXPORTED_ZIPS` to this exports directory and run `python3 -Bu tooling/scripts/rehearse_packages.py` from INF1099. Set `INF1099_STUDENT_PORTS=1` in a clean environment to use the exact student ports and project names. The runner refuses existing project resources, including saved volumes. It verifies archive contents, extracts to a fresh directory, checks expected rejections before Run and after Stop, runs twice and checks cleanup. Never substitute a second build of the ZIP for this test. Report UI and standalone results separately from mocks and layout checks.

@@ -64,7 +64,7 @@ async function openWeek(page, sidebar, key, language, layout) {
   await sidebar.selectOption("#layout", layout);
   await sidebar.click("#load");
   await sidebar.waitForFunction(label => document.querySelector("#header").textContent.includes(label),
-    (week === "00" ? (language === "fr" ? "Cours 0" : "Course 0") : "Week " + week) + " · " + language.toUpperCase());
+    (week === "00" ? (language === "fr" ? "Plan et outils" : "Course Outline") : "Week " + week) + " · " + language.toUpperCase());
   const count = units[key].demos.length;
   const copy = language === "fr" ? "démo" : "demo";
   assert.equal(await sidebar.textContent("#demo-count"), count

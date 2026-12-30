@@ -413,8 +413,8 @@ function findCourseManifest(rootPath) {
   return undefined;
 }
 
-function unitLabel({ weekKey, language }) {
-  if (weekKey === "00") return language === "fr" ? "Cours 0" : "Course 0";
+function unitLabel({ weekKey, language, title }) {
+  if (weekKey === "00") return title || (language === "fr" ? "Plan et outils" : "Course Outline");
   return "Week " + weekKey;
 }
 

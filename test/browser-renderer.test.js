@@ -278,5 +278,5 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
     }
   }
   assert.equal(states, 2 * pages);
-  assert.equal(pages, 814, "Update the reviewed course baseline if pages change");
+  assert.equal(pages, 1036, "Update the reviewed course baseline if pages change");
 });

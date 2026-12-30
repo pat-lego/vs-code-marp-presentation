@@ -2,9 +2,9 @@
 
 This file is the permanent engineering contract for the VS Code Course Presenter extension. Any agent or developer modifying this repository must follow it. Passing a few unit tests is not sufficient evidence for a presentation feature.
 
-## Course 0 and evidence
+## Course outline and evidence
 
-Exercise the orientation as the first unit in every language and layout. Check the localized Course 0 label, zero-valued coordinates, empty activity list, absence of demo controls and countdowns, and the transition back to Week 1. Preserve Week 1 for older courses. Verify both light and dark covers with rendered pixel checks. A blank canvas fails regardless of theme.
+Exercise the orientation as the first unit in every language and layout. Check the localized manifest title (Course Outline or Plan et outils for INF1099), zero-valued coordinates, empty activity list, absence of demo controls and countdowns, and the transition back to Week 1. Preserve Week 1 for older courses. Verify both light and dark covers with rendered pixel checks. A blank canvas fails regardless of theme. Keep week-00 as the internal coordinate. Verify the picker, header and tab agree. Exercise all appendix pages in each PDF even after liveSlides, check page references in both views and ensure optional material never produces phantom events. The last live page and final PDF page can differ.
 
 Run the course answer review before accepting changes to localized content. Match actual visible inputs, table and field names, ports and answer units against the lecturer's notes. Retain the literal SQL identifiers across translations. Check each illustrated tool and its student link in the PDF. Exclude private answers from all student surfaces.
 
@@ -43,7 +43,7 @@ For every course supported by the extension, exhaustive UI coverage must iterate
 - student PDF page count versus instructor slide count;
 - presentation, lab, quiz and demo availability as declared by the manifest.
 
-For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 60 presentation sessions, 1,628 slide states, 68 demo sessions and 340 mocked demo phases.
+For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 60 presentation sessions, 2,072 slide states, 68 demo sessions and 340 mocked demo phases.
 
 ### Commands
 

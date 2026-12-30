@@ -14,9 +14,9 @@ Tool names on the setup slides link to installation guides. Click a linked name 
 
 The extension does not generate PDFs. Generate the student PDF with Marp first, then select that PDF and the matching instructor Markdown file when the command opens the file pickers.
 
-## Open Course 0
+## Open the course outline
 
-Choose **Course 0** or **Cours 0** at the top of the week picker, select the language, click **Start class**, then **Present**. This orientation covers the schedule, grading and tools. It has no graded resources or live demo. In INF1099 the first eleven slides introduce the term. Use slides 12–31 as a visual reference when teaching each tool.
+Choose **Course Outline** or **Plan et outils** at the top of the week picker, select the language, click **Start class**, then **Present**. This orientation covers the schedule, grading and tools. It has no graded resources or live demo. In INF1099 present pages 1–15 in 20 minutes, then open Week 1. Pages 16–35 are optional diagrams. Each weekly PDF has its own illustrated appendix. Follow the page numbers in the notes.
 
 Deep links accept `INF1099:week-00:fr` and `INF1099:0:en`. The command prompt suggests the orientation when present. Older manifests can still start at Week 1.
 
@@ -178,7 +178,7 @@ French decks use `Speaker notes (fr):`. Older `Speaker notes (English only):` co
 
 ## INF1099 classroom launch
 
-Check Week 1 slides 17, 28 and 33 for connection, constraints and indexing. Week 4 has monitoring and recovery on slides 13 and 19. Each other teaching week has one demo. Course 0 has none.
+Check Week 1 slides 17, 28 and 33 for connection, constraints and indexing. Week 4 has monitoring and recovery on slides 13 and 19. Each other teaching week has one demo. The outline has none. Week 14 uses page 10 for the demo and ends live teaching on page 14.
 
 Run `npm run test:vscode -- --packages` to exercise folder switching, export and terminal access in a disposable workspace.
 

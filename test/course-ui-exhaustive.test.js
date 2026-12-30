@@ -17,7 +17,7 @@ const courseRoot = path.resolve(__dirname, "../../courses/INF1099");
 const manifestPath = path.join(courseRoot, "course.json");
 const languages = ["en", "fr"];
 const layouts = ["two-screen", "one-screen"];
-const phases = ["preflight", "prepare", "run", "verify", "stop", "cleanup"];
+const phases = ["prepare", "run", "verify", "stop", "cleanup"];
 
 function resolveWeekKey(key) {
   const match = String(key).match(/(\d{1,2})$/);
@@ -71,8 +71,12 @@ async function exerciseEverySlide(notesPanel, expectedNotes, label, unit, langua
   assert.equal(dom.window.document.querySelector("#demo-description").textContent, script.description);
   assert.equal(dom.window.document.querySelector("#diagram-visual"), null);
   dom.window.document.querySelector("#demo-toggle").click();
+  assert.equal(dom.window.document.querySelectorAll("[data-phase]").length, 5);
+  assert.equal(dom.window.document.querySelectorAll("[data-package]").length, 3);
+  assert.ok(dom.window.document.querySelector("#result-hint").textContent.includes(script.expected));
+  assert.equal(dom.window.document.querySelector("#trouble").textContent, script.troubleshooting);
   const files = demo.sourceFiles;
-  assert.match(dom.window.document.querySelector("#commands").textContent, /bootstrap\.py run --demo/);
+  assert.match(dom.window.document.querySelector("#commands").textContent, /demo\.py run/);
   for (const key of ["sql", "demo", "setup", "editor", "compose", "checks", "folder", "sqlFolder"]) {
     const button = dom.window.document.querySelector('[data-source="' + key + '"]');
     if (!files[key === "folder" ? "demo" : key === "sqlFolder" ? "sql" : key]) {
@@ -232,13 +236,16 @@ test("INF1099 exhaustive UI validation covers every slide, language, layout and 
           assert.match(notes.webview.html, language === "en" ? /Demo checkpoint/ : /Démo maintenant/);
           await exerciseDemoPhases(api, notes, weekKey, i);
           const spawned = vscode.__state.spawned.slice(start);
+          for (const call of spawned.filter(s => s.args.includes("demo.py"))) {
+            assert.equal(call.options.cwd, path.join(courseRoot, demo.folder));
+          }
           const calls = spawned.filter(s => s.args.includes("tooling/dbeaver.py"));
-          assert.deepEqual(spawned.filter(s => s.args.includes("tooling/bootstrap.py")).map(s => s.args.slice(-3)),
-            phases.map(phase => [phase, "--demo", demo.id]));
+          assert.deepEqual(spawned.filter(s => s.args.includes("demo.py")).map(s => s.args.slice(-1)),
+            phases.map(phase => [phase]));
           assert.equal(calls.length, Number(Boolean(demo.sourceFiles.editor)));
           if (calls.length) {
-            assert.deepEqual(calls.at(-1).args.slice(-2), ["--week", String(Number(weekKey))]);
-            assert.match(vscode.__state.terminals.at(-1).output, /bootstrap.py prepare[\s\S]+dbeaver.py --week [0-9]+[\s\S]+PREPARE complete/);
+            assert.deepEqual(calls.at(-1).args.slice(-4), ["--week", String(Number(weekKey)), "--sql", demo.sourceFiles.sql]);
+            assert.match(vscode.__state.terminals.at(-1).output, /demo.py prepare[\s\S]+dbeaver.py --week [0-9]+[\s\S]+PREPARE complete/);
           }
           demoCount += 1;
           demoPhaseExecutions += phases.length;
@@ -256,7 +263,7 @@ test("INF1099 exhaustive UI validation covers every slide, language, layout and 
 });
 
 test("failed preparation preserves terminal diagnostics and never reports readiness", async () => {
-  for (const failAt of ["bootstrap.py", "dbeaver.py"]) {
+  for (const failAt of ["demo.py", "dbeaver.py"]) {
     const vscode = createMockVscode();
     const state = vscode.__state;
     const success = createSuccessfulSpawn(state);
@@ -276,8 +283,10 @@ test("failed preparation preserves terminal diagnostics and never reports readin
     const api = extension.activate(vscode.__createContext({ "marpPresentation.courseManifest": manifestPath }));
     api.courseProvider.resolveWebviewView(vscode.__createWebviewView());
     await api.courseProvider.loadWeek("03", "fr", "one-screen");
-    await api.courseProvider.presentCurrent(true);
-    assert.equal(state.spawned.length, failAt === "bootstrap.py" ? 1 : 2);
+    await api.courseProvider.presentCurrent();
+    assert.equal(state.spawned.length, 0);
+    await state.panels.at(-1).webview.receiveMessage({type: "runDemoPhase", phase: "prepare", demoIndex: 0});
+    assert.equal(state.spawned.length, failAt === "demo.py" ? 1 : 2);
     const terminal = state.terminals.at(-1);
     assert.ok(terminal.showCount > 0);
     assert.match(terminal.output, /Lab setup interrupted/);

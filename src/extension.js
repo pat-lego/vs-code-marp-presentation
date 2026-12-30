@@ -1,5 +1,7 @@
 "use strict";
 
+const { demoDirectory, exportDemo, openFolder } = require("./demo-tools");
+const workspaceDemo = {};
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
@@ -107,6 +109,10 @@ function notesHtml(webview, notesForSlides, context) {
     button:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
     @media (max-width: 360px) { .shell { padding: 5px; } button { padding: 4px 6px; } }
     #demo-output { white-space: pre-wrap; overflow: auto; max-height: 14rem; font: .78rem ui-monospace, SFMono-Regular, monospace; background: var(--vscode-terminal-background); color: var(--vscode-terminal-foreground); border-radius: 5px; padding: .75rem; margin: .8rem 0 0; }
+    #result-hint { margin-top: 10px; line-height: 1.45; }
+    #file-list, #commands { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #package-actions[hidden] { display: none; }
+    #package-actions button { flex: 1 1 auto; }
     .source-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
     #commands { font: 12px/1.6 var(--vscode-editor-font-family, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
     #talk-track { white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
@@ -143,17 +149,24 @@ function notesHtml(webview, notesForSlides, context) {
     <div id="demo-content" hidden>
       <select id="demo-select" aria-label="${fr ? 'Démonstration' : 'Demo'}" hidden></select>
       <div id="demo-title"></div>
-      <div class="source-row" id="source-actions"></div>
+      <div class="source-row" id="package-actions">
+        <button data-package="export">${fr ? 'Exporter le ZIP' : 'Export demo ZIP'}</button>
+        <button data-package="workspace" class="secondary">${fr ? 'Ouvrir dans VS Code' : 'Open demo in VS Code'}</button>
+        <button data-package="terminal" class="secondary">${fr ? 'Terminal' : 'Open terminal'}</button>
+      </div>
       <div class="phase-actions">
-        <button data-phase="preflight">Preflight</button>
         <button data-phase="prepare">Prepare environment</button>
         <button data-phase="run">Run demo</button>
         <button data-phase="verify">Verify demo</button>
         <button data-phase="stop" class="secondary">Stop</button>
         <button data-phase="cleanup" class="secondary">Clean up</button>
       </div>
+      <div class="source-row" id="source-actions"></div>
+      <div id="result-hint"></div>
+      <details><summary>${fr ? 'Dépannage' : 'Troubleshooting'}</summary><div id="trouble"></div></details>
       <details><summary>${fr ? 'Commandes et fichiers de configuration' : 'Commands and setup files'}</summary>
         <pre id="commands"></pre>
+        <pre id="file-list"></pre>
         <div class="source-row" id="setup-actions"></div>
       </details>
       <div id="demo-description"></div>
@@ -225,7 +238,13 @@ function notesHtml(webview, notesForSlides, context) {
       if (position === active || !choices[position]) return;
       active = position;
       selector.value = String(active);
-      demoPlan = choices[active].plan;
+      const choice = choices[active];
+      demoPlan = choice.plan;
+      document.getElementById('package-actions').hidden = !choice.folder;
+      document.getElementById('result-hint').textContent = choice.expected
+        ? (fr ? 'Résultat attendu · ' : 'Expected result · ') + choice.expected : '';
+      document.getElementById('trouble').textContent = choice.troubleshooting || '';
+      document.getElementById('file-list').textContent = (choice.filesList || []).join('\\n');
       const state = history.get(active);
       demoOutput.textContent = state?.output || '';
       demoOutput.hidden = !demoOutput.textContent;
@@ -237,7 +256,7 @@ function notesHtml(webview, notesForSlides, context) {
       document.querySelector('[data-phase="prepare"]').textContent = 'Prepare environment';
       const editor = demoPlan.phases.prepare.some(step => step.args.some(arg => typeof arg === 'string' && arg.endsWith('dbeaver.py')));
       if (fr) {
-        const names = { preflight: 'Vérifier les prérequis', prepare: 'Préparer', run: 'Lancer la démo', verify: 'Vérifier la démo', stop: 'Arrêter', cleanup: 'Nettoyer' };
+        const names = { prepare: 'Préparer', run: 'Lancer la démo', verify: 'Vérifier la démo', stop: 'Arrêter', cleanup: 'Nettoyer' };
         for (const button of document.querySelectorAll('[data-phase]')) button.textContent = names[button.dataset.phase];
       }
       if (editor) document.querySelector('[data-phase="prepare"]').textContent = fr ? 'Préparer et ouvrir DBeaver' : 'Prepare and open DBeaver';
@@ -262,6 +281,11 @@ function notesHtml(webview, notesForSlides, context) {
     }
     if (!choices.length) demo.remove();
     else {
+      for (const button of document.querySelectorAll('[data-package]')) {
+        button.addEventListener('click', () => vscode.postMessage({
+          type: 'demoPackage', action: button.dataset.package, demoIndex: active
+        }));
+      }
       choices.forEach(({plan}, i) => selector.add(new Option(plan.triggerSlide + ' · ' + plan.title, i)));
       selector.hidden = choices.length < 2;
       selector.addEventListener('change', () => selectDemo(Number(selector.value)));
@@ -280,7 +304,7 @@ function notesHtml(webview, notesForSlides, context) {
       checkpoint.hidden = !warning;
       checkpoint.textContent = warning;
       if (demoPlan) {
-        const target = choices.findLastIndex(({plan}) => plan.triggerSlide <= slideNumber + 1);
+        const target = choices.findLastIndex(({plan}) => plan.triggerSlide <= slideNumber + 2);
         selectDemo(Math.max(0, target));
         setDemoExpanded(demoPlan.triggerSlide === slideNumber);
       }
@@ -481,7 +505,7 @@ function sidebarHtml(webview) {
     <div class="resource" id="lab-row"><span class="resource-label">Lab</span><button id="lab">Open lab</button></div>
     <div class="resource" id="assignment-row"><span class="resource-label">Assignment</span><button id="assignment">Open assignment</button></div>
     <div class="resource" id="quiz-row"><span class="resource-label">Quiz</span><button id="quiz">Open quiz</button></div>
-    <div class="resource" id="demo-row"><span class="resource-label">Demo</span><button id="demo">Start demo</button></div>
+    <div class="resource" id="demo-row"><span class="resource-label" id="demo-count"></span></div>
       </div>
     </section>
     <div id="status" class="status" hidden></div>
@@ -496,7 +520,7 @@ function sidebarHtml(webview) {
     const card = document.getElementById('card');
     const status = document.getElementById('status');
     const manifest = document.getElementById('manifest');
-    const rows = { assignment: document.getElementById('assignment-row'), lab: document.getElementById('lab-row'), quiz: document.getElementById('quiz-row'), demo: document.getElementById('demo-row') };
+    const rows = { assignment: document.getElementById('assignment-row'), lab: document.getElementById('lab-row'), quiz: document.getElementById('quiz-row') };
     document.getElementById('set-root').addEventListener('click', () => vscode.postMessage({ type: 'setRoot' }));
     document.getElementById('load').addEventListener('click', () => {
       if (week.value) vscode.postMessage({ type: 'loadWeek', week: week.value, language: language.value, layout: layout.value });
@@ -505,7 +529,7 @@ function sidebarHtml(webview) {
     document.getElementById('lab').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'lab' }));
     document.getElementById('assignment').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'assignment' }));
     document.getElementById('quiz').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'quiz' }));
-    document.getElementById('demo').addEventListener('click', () => vscode.postMessage({ type: 'demo' }));
+
     function localizeOrientation() {
       const option = week.querySelector('option[value="00"]');
       if (option?.dataset[language.value]) option.textContent = option.dataset[language.value];
@@ -542,6 +566,11 @@ function sidebarHtml(webview) {
       card.hidden = false;
       document.getElementById('header').textContent = data.resolved.header;
       document.getElementById('objective').textContent = data.resolved.objective || 'Objective not listed in the manifest.';
+      const count = data.resolved.demoCount;
+      const french = data.resolved.language === 'fr';
+      document.getElementById('demo-count').textContent = count
+        ? count + (french ? ' démo' : ' demo') + (count === 1 ? '' : 's')
+        : (french ? 'Aucune démo' : 'No demos');
       for (const key of Object.keys(rows)) {
         const available = Boolean(data.resolved[key]);
         rows[key].querySelector('span').textContent = key[0].toUpperCase() + key.slice(1) + ': ' + (available ? 'available' : 'not applicable');
@@ -612,7 +641,7 @@ class CourseNavigatorProvider {
       assignment: Boolean(this.current.resolved.assignment),
       lab: Boolean(this.current.resolved.lab),
       quiz: Boolean(this.current.resolved.quiz),
-      demo: Boolean(this.current.resolved.demo),
+      demoCount: this.current.resolved.demos.length,
     };
     this.view?.webview.postMessage({
       type: "state",
@@ -668,7 +697,7 @@ class CourseNavigatorProvider {
       if (!fs.existsSync(pdfPath)) throw new Error(`Student PDF not found: ${resolved.presentation.pdf}`);
       if (!fs.existsSync(instructorPath)) throw new Error(`Instructor deck not found: ${resolved.presentation.instructor}`);
       this.current = { manifestPath, manifestRoot, resolved, pdfPath, instructorPath };
-      this.sendState("Week loaded. Choose Presentation, Lab, Quiz or Demo.");
+      this.sendState("Week loaded. Choose Present to open slides and teaching tools.");
     } catch (error) {
       this.current = undefined;
       this.sendState(`Could not load ${coordinate}: ${error.message}`);
@@ -689,7 +718,7 @@ class CourseNavigatorProvider {
     return this.loadCoordinate(`${course}:week-${weekKey}:${language || manifest.defaultLanguage || "en"}`);
   }
 
-  async presentCurrent(startDemo = false) {
+  async presentCurrent() {
     if (!this.current) return;
     await openLinkedPresenter({
       pdfPath: this.current.pdfPath,
@@ -699,7 +728,7 @@ class CourseNavigatorProvider {
       manifestRoot: this.current.manifestRoot,
       layout: this.presentationLayout,
     });
-    if (startDemo) await runDemoPhase("prepare");
+
   }
 
   async openResource(resource) {
@@ -719,7 +748,7 @@ class CourseNavigatorProvider {
     if (message.type === "load") return this.loadCoordinate(message.coordinate);
     if (message.type === "loadWeek") return this.loadWeek(message.week, message.language, message.layout);
     if (message.type === "present") return this.presentCurrent(false);
-    if (message.type === "demo") return this.presentCurrent(true);
+
     if (message.type === "openResource") return this.openResource(message.resource);
   }
 }
@@ -798,7 +827,7 @@ function runCommand(step, cwd, terminalState) {
 
 async function runDemoPhase(phase, demoIndex = 0) {
   if (!session || !session.resolved || session.demoRunning) return;
-  if (!["preflight", "prepare", "run", "verify", "stop", "cleanup"].includes(phase)) return;
+  if (!["prepare", "run", "verify", "stop", "cleanup"].includes(phase)) return;
   if (!Number.isInteger(demoIndex)) return;
   const plan = resolveDemoPlan(session.resolved.demos[demoIndex], process.platform);
   const steps = plan ? plan.phases[phase] || [] : [];
@@ -813,7 +842,10 @@ async function runDemoPhase(phase, demoIndex = 0) {
     for (const step of steps) {
       if (session !== current || current.demoTerminal !== terminalState) return;
       terminalState.write(step.label + "\n");
-      await runCommand(step, current.manifestRoot, terminalState);
+      const demo = current.resolved.demos[demoIndex];
+      const cwd = demo.folder && !step.instructor ? demoDirectory(current.manifestRoot, demo) : current.manifestRoot;
+      terminalState.write(cwd + "\n");
+      await runCommand(step, cwd, terminalState);
       if (session !== current) return;
     }
     terminalState.write(`\n=== ${phase.toUpperCase()} complete ===\n`);
@@ -826,6 +858,26 @@ async function runDemoPhase(phase, demoIndex = 0) {
     vscode.window.showErrorMessage(`${phase} failed: ${error.message}. See the Course demo terminal.`);
   } finally {
     current.demoRunning = false;
+  }
+}
+
+async function handleDemoPackage(current, { action, demoIndex }) {
+  const demo = current.resolved?.demos?.[demoIndex];
+  if (!Number.isInteger(demoIndex) || !demo?.folder) return;
+  try {
+    const folder = demoDirectory(current.manifestRoot, demo);
+    if (action === "workspace") return await openFolder(vscode, folder, demo, workspaceDemo);
+    if (action === "terminal") {
+      vscode.window.createTerminal({ name: demo.id, cwd: folder }).show();
+    }
+    if (action === "export") {
+      const file = await exportDemo(current.manifestRoot, demo, current.resolved.courseId);
+      const label = current.resolved.language === "fr" ? "ZIP exporté" : "ZIP exported";
+      vscode.window.showInformationMessage(label + " · " + file);
+      await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(file));
+    }
+  } catch (error) {
+    vscode.window.showErrorMessage(demo.id + " · " + error.message);
   }
 }
 
@@ -895,7 +947,8 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
     const plan = resolveDemoPlan(d);
     const commands = Object.entries(plan.phases)
       .flatMap(([phase, steps]) => steps.map(step => phase + "  ·  " + formatCommand(step))).join("\n");
-    return { plan, files: d.sourceFiles || {}, commands };
+    return { plan, files: d.sourceFiles || {}, commands, folder: d.folder,
+      filesList: d.files, expected: d.expected, troubleshooting: d.troubleshooting };
   });
   const previous = session;
   session = {
@@ -945,12 +998,13 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
   session.notesPanel.webview.onDidReceiveMessage((message) => {
     if (session !== current) return;
     if (message && message.type === "setIndex") updateViews(message.index);
+    if (message?.type === "demoPackage") return handleDemoPackage(current, message);
     if (message?.type === "openDemoSource") return openDemoSource(current, message.key, message.demoIndex);
     if (message?.type === "openSource" && message.index === current.currentIndex && Number.isInteger(message.source)) {
       const item = references[current.currentIndex]?.[message.source];
       if (item) return vscode.env.openExternal(vscode.Uri.parse(item.url));
     }
-    if (message && message.type === "runDemoPhase") runDemoPhase(message.phase, message.demoIndex);
+    if (message && message.type === "runDemoPhase") return runDemoPhase(message.phase, message.demoIndex);
   });
   session.notesPanel.onDidDispose(() => {
     if (session === current) closeSession();

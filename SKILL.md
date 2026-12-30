@@ -30,7 +30,7 @@ Every new feature must include tests before it is described as working.
 - PDF behavior: use PDF.js to load a real PDF document. Every student PDF in a course matrix must load and have the same page count as its instructor slide deck.
 - Run the generated student webview in Chrome with the bundled PDF.js, explicit worker URL, real PDF bytes and actual canvas. Inspect pixels for upright orientation and complete coverage against a separately rendered reference. Interrupt the first paint at 2× scale, resize repeatedly and advance rapidly. Only the latest complete page may replace the visible canvas. Check that loading, error and successful display are mutually exclusive. A stubbed renderer or a page count cannot verify the displayed slide.
 - Exercise the packaged VSIX in an isolated VS Code profile. Open Week 1 through the sidebar and inspect both screenshots for complete, centered pages after rapid navigation. Switch weeks without closing VS Code. Verify the actual panel positions after each switch, since closing both old panels first can collapse a group. Record which layouts and devices were exercised.
-- Demo behavior: mock the child-process boundary and exercise every configured demo phase: `preflight`, `prepare`, `run`, `verify`, `stop` and `cleanup`. Assert command routing, terminal status, output and failures without starting real Docker services in UI tests.
+- Demo behavior: mock the child-process boundary and exercise every configured demo phase: `prepare`, `run`, `verify`, `stop` and `cleanup`. Assert command routing, terminal status, output and failures without starting real Docker services in UI tests.
 - Packaging: inspect the VSIX contents and ensure all runtime assets, including `media/pdfjs/`, are included. The package command must run the complete test gate first.
 
 ### Course matrix requirement
@@ -43,7 +43,7 @@ For every course supported by the extension, exhaustive UI coverage must iterate
 - student PDF page count versus instructor slide count;
 - presentation, lab, quiz and demo availability as declared by the manifest.
 
-For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 60 presentation sessions, 1,604 slide states, 60 demo sessions and 360 mocked demo phases.
+For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 60 presentation sessions, 1,628 slide states, 68 demo sessions and 340 mocked demo phases.
 
 ### Commands
 
@@ -135,7 +135,7 @@ npm install
 npm run test:all
 npm run package
 npm run test:vscode
-code --install-extension vs-code-marp-presentation-0.9.0.vsix --force
+code --install-extension vs-code-marp-presentation-0.10.0.vsix --force
 ```
 
 The VSIX is a build artifact and is ignored by Git. Reload VS Code after replacing an installed build.
@@ -165,3 +165,11 @@ For every demo, verify the preceding student PDF page contains visible diagram n
 Verify Space and Backspace from both webviews in installed VS Code, after clicking buttons and at slide boundaries. Protect editable controls, modified shortcuts and key repeats. Test every item in a unit’s demos array, its localized preview, checkpoint, selector, commands, status and sources. Keep single-demo compatibility. Stop preserves containers and cleanup removes them. Verify the active assignment and quiz resolve to that week and language. Hide SQL actions for lessons without SQL.
 
 Check the student PDF link targets at both screen sizes. Check real pointer hits and keyboard focus, clear links on navigation and render errors, and allow only HTTPS links from student pages. Check the next diagram has no leftover controls. Confirm the independent PDF page count after every Marp rebuild.
+
+## Selected demo release checks
+
+Keep every demo in its own `student/demos/week-NN/<demo>` directory with a complete, documented five-step workflow. Give every student Python function a docstring, keep each Python file at most 100 lines and make each archive runnable outside the checkout. Show all five commands, the expected result and troubleshooting advice in both languages. Put the student diagram directly before each checkpoint.
+
+Test the sidebar counts for zero, one and multiple demos. Exercise the selector, file list, commands, results, error guidance and terminal directory for each demo. In an installed VSIX, switch through the three Week 1 folders in an existing workspace. Verify the presenter replaces only its own demo root, reveals it and keeps the PDF and notes open. Use `npm run test:vscode -- --packages` in the plugin repository.
+
+Export every demo, compare its ZIP contents with the student allowlist and reject traversal, links and overwrites. Rehearse extracted packages from INF1099 with `python3 -Bu tooling/scripts/rehearse_packages.py`. Set `INF1099_EXPORTED_ZIPS` to a directory of presenter ZIPs to check exact file contents. Verify before Run must fail. Run and verify twice. Stop must preserve data and make verification fail. Clean up must remove only that demo’s disposable services and volumes. Use isolated test projects and ports.

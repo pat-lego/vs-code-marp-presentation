@@ -5,7 +5,7 @@ const path = require("node:path");
 const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 const SLIDE_SEPARATOR = /\r?\n---\r?\n/;
 const SPEAKER_NOTES = /<!--\s*Speaker notes \((?:English only|en|fr)\):\s*([\s\S]*?)\s*-->/gi;
-const DEMO_PHASES = ["preflight", "prepare", "run", "verify", "stop", "cleanup"];
+const DEMO_PHASES = ["prepare", "run", "verify", "stop", "cleanup"];
 const PRESENTATION_LAYOUTS = ["two-screen", "one-screen"];
 
 /** Split a Marp Markdown document into front matter and slide bodies. */
@@ -265,7 +265,11 @@ function resolveDemoPhase(demo, phase, platform = process.platform) {
   if (!commands.length && phase === "run" && Array.isArray(demo.steps)) {
     commands = [...demo.steps];
   }
+  if (phase === "prepare" && demo.phases?.preflight) {
+    commands = [...[demo.phases.preflight].flat(), ...commands];
+  }
   return commands.map((step, index) => ({
+    ...(step.instructor ? { instructor: true } : {}),
     label: step.label || `Demo step ${index + 1}`,
     ...resolveCommand(step.command || step, platform),
   }));
@@ -290,6 +294,8 @@ function localizeDemo(demo, language) {
   if (!copy) return demo || null;
   return {
     ...demo,
+    expected: copy.expected || demo.expected,
+    troubleshooting: copy.troubleshooting || demo.troubleshooting,
     title: copy.title || demo.title,
     description: copy.description || demo.description,
     talkTrack: Array.isArray(copy.talkTrack) ? copy.talkTrack : demo.talkTrack,

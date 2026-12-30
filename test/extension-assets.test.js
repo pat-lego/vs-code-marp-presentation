@@ -53,7 +53,7 @@ test("presenter uses a modern, theme-aware sidebar visual system", () => {
 
 test("presenter exposes the managed demo lifecycle and visible terminal", () => {
   const source = fs.readFileSync(path.join(root, "src", "extension.js"), "utf8");
-  for (const phase of ["preflight", "prepare", "run", "verify", "cleanup"]) {
+  for (const phase of ["prepare", "run", "verify", "stop", "cleanup"]) {
     assert.match(source, new RegExp(`data-phase=\\"${phase}\\"`));
   }
   assert.match(source, /createTerminal/);

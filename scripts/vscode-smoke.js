@@ -16,6 +16,7 @@ const app = "/Applications/Visual Studio Code.app/Contents";
 const root = path.resolve(__dirname, "../../courses/INF1099");
 const manifest = path.join(root, "course.json");
 const { units } = require(manifest);
+const packages = process.argv.includes("--packages");
 const live = process.argv.includes("--live-demo");
 const exhaustive = process.argv.includes("--all");
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "presenter-smoke-"));
@@ -63,6 +64,11 @@ async function openWeek(page, sidebar, key, language, layout) {
   await sidebar.click("#load");
   await sidebar.waitForFunction(label => document.querySelector("#header").textContent.includes(label),
     (week === "00" ? (language === "fr" ? "Cours 0" : "Course 0") : "Week " + week) + " · " + language.toUpperCase());
+  const count = units[key].demos.length;
+  const copy = language === "fr" ? "démo" : "demo";
+  assert.equal(await sidebar.textContent("#demo-count"), count
+    ? count + " " + copy + (count > 1 ? "s" : "") : language === "fr" ? "Aucune démo" : "No demos");
+  assert.equal(await sidebar.locator("#demo-row button").count(), 0);
   await sidebar.click("#present");
   const student = await findFrame(page, "#viewer canvas#page", before);
   const notes = await findFrame(page, "#note", before);
@@ -108,6 +114,14 @@ async function checkDeck(session, unit, capture) {
       // Verify hit testing without opening a real browser during the smoke run.
       await install.click({ trial: true, timeout: 5000 });
     }
+    const activeDemo = unit.demos.find(d => d.triggerSlide === number);
+    if (activeDemo) {
+      assert.equal(await notes.locator("[data-phase]:visible").count(), 5);
+      assert.equal(await notes.locator("[data-package]:visible").count(), 3);
+      const script = language === "fr" ? activeDemo.translations.fr : activeDemo;
+      assert.ok((await notes.textContent("#result-hint")).includes(script.expected));
+      assert.equal(await notes.locator("#demo-select").inputValue(), String(unit.demos.indexOf(activeDemo)));
+    }
     if (capture && number === unit.demos[0].triggerSlide - 5) await capture();
   }
   return expected.length;
@@ -118,7 +132,12 @@ async function run(language, layout) {
   const dirs = ["--user-data-dir=" + profile, "--extensions-dir=" + path.join(work, "extensions")];
   execFileSync(path.join(app, "Resources/app/bin/code"), [...dirs, "--install-extension", vsix, "--force"],
     { stdio: "inherit", timeout: 60000 });
-  const child = spawn(path.join(app, "MacOS/Code"), [...dirs, "--new-window",
+  const workspace = path.join(work, "DemoTools.code-workspace");
+  if (packages) {
+    fs.mkdirSync(path.join(work, "scratch"));
+    fs.writeFileSync(workspace, JSON.stringify({ folders: [{ path: "./scratch" }] }));
+  }
+  const child = spawn(path.join(app, "MacOS/Code"), [...dirs, "--new-window", ...(packages ? ["--disable-workspace-trust", workspace] : []),
     "--skip-welcome", "--skip-release-notes", "--disable-updates",
     "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
     "--extensionDevelopmentPath=" + path.join(__dirname, "smoke-host")], {
@@ -177,6 +196,36 @@ async function run(language, layout) {
     const capture = path.join(work, "Week-01-" + language + "-" + layout + ".png");
     await page.screenshot({ path: capture, scale: "css" });
     console.log("Verified", version, language, layout, "1 → 2 → burst → 5 → 4 → 3 → 2 → 1", capture);
+    if (packages) {
+      await notes.click("#demo-toggle");
+      const picker = notes.locator("#demo-select");
+      for (const index of [0, 1, 2]) {
+        await picker.selectOption(String(index));
+        const demo = units["week-01"].demos[index];
+        await notes.click('[data-package="workspace"]');
+        await until("Only the chosen demo added to Explorer", () => {
+          try {
+            const folders = JSON.parse(fs.readFileSync(workspace)).folders;
+            return folders.length === 2 && folders[0].path.endsWith("scratch") &&
+              folders[1].name === "Demo · " + demo.id;
+          } catch { return false; }
+        });
+        await page.locator(".explorer-viewlet").first().waitFor();
+        await checkSlide(student, notes, expected, language, 1);
+      }
+      await page.screenshot({ path: path.join(work, "DemoFolder.png"), scale: "css" });
+      await notes.click('[data-package="terminal"]');
+      await page.locator(".part.panel .xterm:visible").first().waitFor({timeout: 20000});
+      const downloads = path.join(os.homedir(), "Downloads");
+      const before = new Set(fs.readdirSync(downloads));
+      await notes.click('[data-package="export"]');
+      const archive = await until("ZIP in Downloads", () => fs.readdirSync(downloads).find(
+        f => !before.has(f) && /^INF1099-week-01-index( \(\d+\))?\.zip$/.test(f)));
+      const names = execFileSync("unzip", ["-Z1", path.join(downloads, archive)], {encoding: "utf8"});
+      assert.deepEqual(names.trim().split("\n"), units["week-01"].demos[2].files);
+      console.log("Verified selected folders, both panels, terminal and", archive);
+      return;
+    }
     if (live) {
       await notes.click("#demo-toggle");
       assert.equal(await notes.locator("#diagram-visual").count(), 0);
@@ -186,7 +235,7 @@ async function run(language, layout) {
       await page.getByRole("tab", { name: /week-01.sql/ }).first().waitFor();
       await page.getByRole("tab", { name: /Instructor Notes/ }).first().click();
       await notes.click('[data-source="demo"]');
-      await page.getByRole("tab", { name: /demo.py/ }).first().waitFor();
+      await page.getByRole("tab", { name: /lesson.py/ }).first().waitFor();
       await page.locator(".monaco-editor .view-lines").filter({ hasText: /def\s+connections\(/ }).first().waitFor();
       await page.screenshot({ path: path.join(work, "DemoCode.png"), scale: "css" });
       await page.getByRole("tab", { name: /Instructor Notes/ }).first().click();
@@ -202,7 +251,7 @@ async function run(language, layout) {
       await notes.waitForFunction(() => /cleanup (complete|failed)/.test(document.querySelector("#demo-status").textContent),
         null, { timeout: 120000 });
       assert.equal(await notes.locator("#demo-status").textContent(), "cleanup complete");
-      assert.match(await notes.locator("#demo-output").textContent(), /verified zero containers[\s\S]*Verified free ports/);
+      assert.match(await notes.locator("#demo-output").textContent(), /inf1099-lab-week-01-test cleanup OK/);
       await page.screenshot({ path: path.join(work, "Cleanup.png"), scale: "css" });
       console.log("Verified live DBeaver preparation through the installed VSIX", path.join(work, "editor"));
       return;
@@ -225,8 +274,8 @@ async function run(language, layout) {
     await browser?.close();
     child.kill();
     if (live) {
-      execFileSync("python3", ["-B", "tooling/bootstrap.py", "cleanup"], {
-        cwd: root, stdio: "inherit", timeout: 120000, env: { ...process.env, INF1099_REVIEW: "1" }
+      execFileSync("python3", ["-B", "demo.py", "cleanup"], {
+        cwd: path.join(root, units["week-01"].demos[0].folder), stdio: "inherit", timeout: 120000, env: { ...process.env, INF1099_REVIEW: "1" }
       });
     }
   }
@@ -235,7 +284,7 @@ async function run(language, layout) {
 async function main() {
   console.log("Test profile and screenshots", work);
   await run("en", "one-screen");
-  if (live) return;
+  if (live || packages) return;
   await run("fr", "two-screen");
   if (exhaustive) {
     await run("fr", "one-screen");

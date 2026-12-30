@@ -6,6 +6,7 @@ function startStudentRenderer(encodedWorker, encodedPdf, expectedPages) {
   const loading = document.getElementById("loading");
   const error = document.getElementById("error");
   const vscode = window.acquireVsCodeApi?.();
+  const links = document.getElementById("links");
   let pdf;
   let index = 0;
   let revision = 0;
@@ -16,6 +17,7 @@ function startStudentRenderer(encodedWorker, encodedPdf, expectedPages) {
 
   function showError(reason) {
     clearTimeout(timeout);
+    links.replaceChildren();
     loading.hidden = true;
     document.getElementById("page").hidden = true;
     error.textContent = "Student PDF could not be rendered.\n\n" + (reason.message || String(reason));
@@ -25,6 +27,31 @@ function startStudentRenderer(encodedWorker, encodedPdf, expectedPages) {
   function watchRender() {
     clearTimeout(timeout);
     timeout = setTimeout(() => showError("Rendering timed out. Reopen the presentation."), 15000);
+  }
+
+  // Let VS Code handle ordinary HTTPS links. Never forward PDF actions,
+  // local files or command URIs to the extension host.
+  function slideLinks(annotations, viewport) {
+    const fragment = document.createDocumentFragment();
+    for (const { subtype, url, rect } of annotations) {
+      if (subtype !== "Link" || !url || rect?.length !== 4 || !rect.every(Number.isFinite)) continue;
+      let target;
+      try { target = new URL(url); } catch { continue; }
+      if (target.protocol !== "https:" || target.username || target.password) continue;
+      const [x, y, x2, y2] = viewport.convertToViewportRectangle(rect);
+      const link = document.createElement("a");
+      link.href = target.href;
+      link.title = target.href;
+      link.setAttribute("aria-label", target.href);
+      Object.assign(link.style, {
+        left: 100 * Math.min(x, x2) / viewport.width + "%",
+        top: 100 * Math.min(y, y2) / viewport.height + "%",
+        width: 100 * Math.abs(x2 - x) / viewport.width + "%",
+        height: 100 * Math.abs(y2 - y) / viewport.height + "%",
+      });
+      fragment.append(link);
+    }
+    return fragment;
   }
 
   // Only one render may be in flight. Each job owns a fresh, detached canvas.
@@ -50,12 +77,18 @@ function startStudentRenderer(encodedWorker, encodedPdf, expectedPages) {
           canvas.style.width = viewport.width / ratio + "px";
           canvas.style.height = viewport.height / ratio + "px";
           activeTask = page.render({ canvasContext: canvas.getContext("2d", { alpha: false }), viewport });
-          await activeTask.promise;
+          const [annotations] = await Promise.all([
+            page.getAnnotations({ intent: "display" }).catch(() => []), activeTask.promise,
+          ]);
           if (ticket !== revision) continue;
           canvas.id = "page";
           canvas.dataset.page = String(number);
           canvas.setAttribute("aria-label", "Slide " + number + " of " + pdf.numPages);
+          const anchors = slideLinks(annotations, viewport);
           document.getElementById("page").replaceWith(canvas);
+          links.style.width = canvas.style.width;
+          links.style.height = canvas.style.height;
+          links.replaceChildren(anchors);
           loading.hidden = true;
           error.hidden = true;
           error.textContent = "";
@@ -76,6 +109,7 @@ function startStudentRenderer(encodedWorker, encodedPdf, expectedPages) {
 
   function requestRender() {
     revision++;
+    links.replaceChildren();
     if (!pdf) return;
     activeTask?.cancel();
     watchRender();

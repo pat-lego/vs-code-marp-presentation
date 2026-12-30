@@ -10,6 +10,8 @@ This VS Code extension provides a reusable presenter workflow for database and t
 - the instructor view explains the configured demo, warns before its checkpoint slide, and can run its safe, argument-based lifecycle;
 - a Course Presenter icon appears in the VS Code Activity Bar and renders the current week's resources.
 
+Tool names on the setup slides link to installation guides. Click a linked name in the student pane, or focus it with Tab and press Enter. The presenter uses HTTPS links embedded in the student PDF. Private references stay in the notes pane.
+
 The extension does not generate PDFs. Generate the student PDF with Marp first, then select that PDF and the matching instructor Markdown file when the command opens the file pickers.
 
 ## Normal instructor flow

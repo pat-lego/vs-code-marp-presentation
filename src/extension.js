@@ -43,6 +43,9 @@ function presentationHtml(pdfPath, expectedPages = null) {
     [hidden] { display: none !important; }
     #viewer { width: 100%; height: 100%; display: grid; place-items: center; position: relative; }
     #page { display: block; position: absolute; object-fit: contain; max-width: calc(100% - 24px); max-height: calc(100% - 24px); box-shadow: 0 8px 36px rgba(0, 0, 0, .35); background: white; }
+    #links { position: absolute; overflow: hidden; pointer-events: none; }
+    #links a { position: absolute; pointer-events: auto; }
+    #links a:hover, #links a:focus-visible { outline: 2px solid #0969da; outline-offset: -1px; background: #0969da14; }
     #loading, #error { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; color: #d8d8d8; }
     #error { color: #ffb4ab; white-space: pre-wrap; }
   </style>
@@ -52,6 +55,7 @@ function presentationHtml(pdfPath, expectedPages = null) {
     <div id="loading">Loading student presentation…</div>
     <div id="error" hidden></div>
     <canvas id="page" hidden></canvas>
+    <div id="links"></div>
   </main>
   <script nonce="${token}">${pdfJsSource}</script>
   <script nonce="${token}">

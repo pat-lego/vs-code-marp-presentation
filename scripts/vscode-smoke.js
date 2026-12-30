@@ -102,6 +102,12 @@ async function checkDeck(session, unit, capture) {
       return cue.textContent;
     });
     assert.equal(status, expectedWarning(unit, number, language));
+    if (unit.demos.some(d => d.triggerSlide === number + 2)) {
+      const install = student.locator('#links a[href="https://docs.docker.com/get-docker/"]').first();
+      assert.ok(await install.isVisible(), "Docker installation link missing on " + number);
+      // Verify hit testing without opening a real browser during the smoke run.
+      await install.click({ trial: true, timeout: 5000 });
+    }
     if (capture && number === unit.demos[0].triggerSlide - 5) await capture();
   }
   return expected.length;

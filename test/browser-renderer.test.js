@@ -94,6 +94,35 @@ async function waitForPage(page, number) {
   assert.deepEqual(result, { error: "", visible: true, loading: false, failed: false, number, content: true });
 }
 
+test("2x setup links survive resize, activate by keyboard and clear on navigation", async t => {
+  const page = await openViewer(t, extension.__test.presentationHtml(pdf));
+  await page.goto(origin);
+  await waitForPage(page, 1);
+  const setup = units["week-01"].demos[0].triggerSlide - 2;
+  await page.evaluate(n => {
+    window.opened = [];
+    document.addEventListener("click", event => {
+      event.preventDefault();
+      window.opened.push(event.target.href);
+    });
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "setPage", index: n - 1 } }));
+  }, setup);
+  await waitForPage(page, setup);
+  const link = page.locator('#links a[href="https://docs.docker.com/get-docker/"]').first();
+  await link.click();
+  const oldWidth = await page.locator("#page").evaluate(canvas => canvas.width);
+  await page.setViewportSize({ width: 588, height: 400 });
+  await page.waitForFunction(width => document.querySelector("#page").width !== width, oldWidth);
+  await link.focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await page.evaluate(() => window.opened), Array(2).fill("https://docs.docker.com/get-docker/"));
+  await page.evaluate(index => window.dispatchEvent(new MessageEvent("message", {
+    data: { type: "setPage", index },
+  })), setup);
+  await waitForPage(page, setup + 1);
+  assert.equal(await page.locator("#links a").count(), 0);
+});
+
 test("a failed document load displays one error without loading text or a canvas", async t => {
   const page = await openViewer(t, extension.__test.presentationHtml(pdf, 1));
   await page.goto(origin);
@@ -142,6 +171,7 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
   for (const [key, unit] of Object.entries(units)) {
     for (const [language, deck] of Object.entries(unit.presentation)) {
       const expected = extractNotesBySlide(fs.readFileSync(path.join(root, deck.instructorMarkdown), "utf8"));
+      const studentSlides = fs.readFileSync(path.join(root, deck.studentMarkdown), "utf8").split("\n---\n").slice(1);
       for (const layout of ["one-screen", "two-screen"]) {
         const stacked = layout === "one-screen";
         await courseProvider.loadWeek(key.slice(-2), language, layout);
@@ -187,6 +217,30 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
             await viewer.evaluate(data => window.dispatchEvent(new MessageEvent("message", { data })), message);
           }
           await waitForPage(viewer, index + 1);
+          if (/_class: case (rule|relation|rejects)/.test(studentSlides[index])) {
+            const marked = await viewer.locator("#page").evaluate(canvas => {
+              const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+              let accepted = 0, rejected = 0;
+              for (let i = 0; i < pixels.length; i += 4) {
+                const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+                if (g > 230 && g - r > 20 && g - b > 10) accepted++;
+                if (r > 240 && r - g > 20 && r - b > 20) rejected++;
+              }
+              return accepted > 500 && rejected > 500;
+            });
+            assert.ok(marked, label + " missing color cues for accepted or rejected rows");
+          }
+          if (distance === 2) {
+            const targets = await viewer.locator("#links a").evaluateAll(links => links.map(link => {
+              const box = link.getBoundingClientRect();
+              const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+              return hit === link ? link.href : "miss";
+            }));
+            assert.ok(targets.includes("https://docs.docker.com/get-docker/"), label);
+            assert.ok(targets.includes("https://www.python.org/downloads/"), label);
+            assert.ok(targets.every(url => url.startsWith("https://")), label);
+          }
+          if (distance === 1) assert.equal(await viewer.locator("#links a").count(), 0, label);
           const preview = distance === 1 || unit.events?.some(e => e.label === "Restore demo" && e.triggerSlide === index + 2);
           if (preview) {
             const colors = await viewer.evaluate(() => {
@@ -222,5 +276,5 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
     }
   }
   assert.equal(states, 2 * pages);
-  assert.equal(pages, 666, "Update the reviewed course baseline if pages change");
+  assert.equal(pages, 710, "Update the reviewed course baseline if pages change");
 });

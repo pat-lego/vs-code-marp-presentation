@@ -37,7 +37,7 @@ For every course supported by the extension, exhaustive UI coverage must iterate
 - student PDF page count versus instructor slide count;
 - presentation, lab, quiz and demo availability as declared by the manifest.
 
-For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 56 presentation sessions, 1,332 slide states, 60 demo sessions and 360 mocked demo phases.
+For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 56 presentation sessions, 1,420 slide states, 60 demo sessions and 360 mocked demo phases.
 
 ### Commands
 
@@ -129,7 +129,7 @@ npm install
 npm run test:all
 npm run package
 npm run test:vscode
-code --install-extension vs-code-marp-presentation-0.8.0.vsix --force
+code --install-extension vs-code-marp-presentation-0.8.1.vsix --force
 ```
 
 The VSIX is a build artifact and is ignored by Git. Reload VS Code after replacing an installed build.
@@ -157,3 +157,5 @@ For every demo, verify the preceding student PDF page contains visible diagram n
 ## Classroom regression checks
 
 Verify Space and Backspace from both webviews in installed VS Code, after clicking buttons and at slide boundaries. Protect editable controls, modified shortcuts and key repeats. Test every item in a unit’s demos array, its localized preview, checkpoint, selector, commands, status and sources. Keep single-demo compatibility. Stop preserves containers and cleanup removes them. Verify the active assignment and quiz resolve to that week and language. Hide SQL actions for lessons without SQL.
+
+Check the student PDF link targets at both screen sizes. Check real pointer hits and keyboard focus, clear links on navigation and render errors, and allow only HTTPS links from student pages. Check the next diagram has no leftover controls. Confirm the independent PDF page count after every Marp rebuild.

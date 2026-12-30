@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { displayedNote } = require("../test/support/event-expectations");
 const { execFileSync } = require("node:child_process");
 
 function lines(program, args) {
@@ -81,7 +82,7 @@ async function liveMatrix(page, units, open, work, until, filter) {
   for (const [key, unit] of Object.entries(units)) {
     const demos = unit.demos.filter(d => !requested.size || requested.has(d.id));
     if (!demos.length) continue;
-    const { notes, student } = await open(key);
+    const { notes, student, language, expected, projector } = await open(key);
     let slide = 1;
     for (const demo of demos) {
       console.log("START", demo.id, "slide", demo.triggerSlide);
@@ -91,18 +92,45 @@ async function liveMatrix(page, units, open, work, until, filter) {
       }
       await student.waitForFunction(n => document.querySelector("#page").dataset.page === String(n), slide);
       assert.equal(await notes.locator("#demo-select").inputValue(), String(unit.demos.indexOf(demo)));
-      assert.ok((await notes.textContent("#result-hint")).includes(demo.expected));
+      const fr = language === "fr";
+      const copy = fr ? demo.translations.fr : demo;
+      const editor = demo.phases.prepare.some(step => step.instructor);
+      assert.equal(await notes.textContent("#demo-title"), copy.title);
+      assert.equal(await notes.textContent("#trouble"), copy.troubleshooting);
+      assert.ok((await notes.textContent("#result-hint")).includes(copy.expected));
+      assert.equal(await notes.textContent("#note"), displayedNote(expected[slide - 1]));
+      assert.equal(await notes.textContent('[data-package="export"]'), fr ? "Exporter le ZIP" : "Export demo ZIP");
+      assert.deepEqual(await notes.locator("[data-phase]:visible").allTextContents(), fr
+        ? [editor ? "Préparer et ouvrir DBeaver" : "Préparer", "Lancer la démo", "Vérifier la démo", "Arrêter", "Nettoyer"]
+        : [editor ? "Prepare and open DBeaver" : "Prepare environment", "Run demo", "Verify demo", "Stop", "Clean up"]);
+      assert.equal(await student.locator("#error").textContent(), "");
+      assert.ok(await student.locator("#page").isVisible());
       assertEmpty(demo.managedProject + "-test");
       await exportZip(notes, demo, work, until);
+      const positions = {};
+      const check = async phase => {
+        if (projector) {
+          const { verifyDisplays } = require("./dual-display");
+          positions[phase] = await verifyDisplays(page, projector, student, slide);
+          fs.writeFileSync(path.join(work, demo.id + "-displays.json"), JSON.stringify(positions));
+        }
+      };
       try {
         try {
           for (const phase of ["prepare", "run", "verify", "stop"]) {
             await clickPhase(page, notes, demo, phase, work);
+            await check(phase);
+            if (phase === "verify" && projector) {
+              await projector.screenshot({ path: path.join(work, demo.id + "-student.png"), scale: "css" });
+            }
             if (phase === "verify") await page.screenshot({ path: path.join(work, demo.id + ".png"), scale: "css" });
           }
         } finally {
           await clickPhase(page, notes, demo, "cleanup", work);
+          await check("cleanup");
         }
+        assert.equal(await student.locator("#page").getAttribute("data-page"), String(slide));
+        assert.equal(await notes.textContent("#note"), displayedNote(expected[slide - 1]));
         console.log("PASS", demo.id);
         count++;
       } catch (error) {

@@ -58,7 +58,7 @@ async function checkSlide(student, notes, expected, language, number) {
 
 async function openWeek(page, sidebar, key, language, layout) {
   const week = key.slice(-2);
-  const before = new Set(page.frames());
+  const before = new Set(page.context().pages().flatMap(p => p.frames()));
   await sidebar.selectOption("#week", week);
   await sidebar.selectOption("#language", language);
   await sidebar.selectOption("#layout", layout);
@@ -71,7 +71,8 @@ async function openWeek(page, sidebar, key, language, layout) {
     ? count + " " + copy + (count > 1 ? "s" : "") : language === "fr" ? "Aucune démo" : "No demos");
   assert.equal(await sidebar.locator("#demo-row button").count(), 0);
   await sidebar.click("#present");
-  const student = await findFrame(page, "#viewer canvas#page", before);
+  const student = await findFrame(matrix && layout === "two-screen"
+    ? { frames: () => page.context().pages().flatMap(p => p.frames()) } : page, "#viewer canvas#page", before);
   const notes = await findFrame(page, "#note", before);
   const deck = path.join(root, units[key].presentation[language].instructorMarkdown);
   const expected = extractNotesBySlide(fs.readFileSync(deck, "utf8"));
@@ -87,7 +88,11 @@ async function openWeek(page, sidebar, key, language, layout) {
   }
   const slide = await student.locator("#page").boundingBox();
   const note = await notes.locator("#note").boundingBox();
-  assert.ok(layout === "one-screen" ? slide.y + slide.height <= note.y : note.x + note.width <= slide.x);
+  if (student.page() === page) {
+    assert.ok(layout === "one-screen" ? slide.y + slide.height <= note.y : note.x + note.width <= slide.x);
+  } else {
+    assert.equal(layout, "two-screen");
+  }
   return { student, notes, expected, language };
 }
 
@@ -163,8 +168,13 @@ async function run(language, layout) {
     const sidebar = await findFrame(page, "#week option[value='01']");
     if (matrix) {
       const { liveMatrix } = require("./live-matrix");
-      return await liveMatrix(page, units, key => openWeek(page, sidebar, key, language, layout),
-        work, until, process.argv.slice(process.argv.indexOf("--live-all") + 1));
+      const open = async key => {
+        const session = await openWeek(page, sidebar, key, language, layout);
+        if (layout === "one-screen") return session;
+        const { separate } = require("./dual-display");
+        return separate(page, session, until, findFrame, child.pid);
+      };
+      return await liveMatrix(page, units, open, work, until, process.argv.slice(process.argv.indexOf("--live-all") + 1));
     }
     const first = await openWeek(page, sidebar, "week-01", language, layout);
     const { student, notes, expected } = first;
@@ -290,8 +300,16 @@ async function run(language, layout) {
 
 async function main() {
   console.log("Test profile and screenshots", work);
+  if (matrix) {
+    const language = process.env.PRESENTER_LANGUAGE || "en";
+    const layout = process.env.PRESENTER_LAYOUT || "one-screen";
+    assert.ok(["en", "fr"].includes(language));
+    assert.ok(["one-screen", "two-screen"].includes(layout));
+    console.log("LIVE", language, layout);
+    return run(language, layout);
+  }
   await run("en", "one-screen");
-  if (live || packages || matrix) return;
+  if (live || packages) return;
   await run("fr", "two-screen");
   if (exhaustive) {
     await run("fr", "one-screen");

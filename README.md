@@ -184,8 +184,18 @@ Run `npm run test:vscode -- --packages` to exercise folder switching, export and
 
 ## Live classroom release test
 
-Run `npm run test:vscode -- --live-all` in the plugin repository on macOS with Docker, DBeaver, Python 3.10+ and the current packaged VSIX. This opens an isolated VS Code profile, installs the VSIX, and selects each English demo checkpoint in one-screen mode. It exports through the UI, presses Prepare, Run, Verify, Stop and Clean up, then checks Compose resources and terminal receipts. Do not reuse a running test project. To repeat one demo, append its ID, for example `week-04-restore`.
+Run `npm run test:vscode -- --live-all` in the plugin repository on macOS with Docker, DBeaver, Python 3.10+ and the current packaged VSIX. This opens an isolated VS Code profile, installs the VSIX and selects each demo checkpoint. The default is English on one screen. It exports through the UI, presses Prepare, Run, Verify, Stop and Clean up, then checks Compose resources and terminal receipts. Do not reuse a running test project. To repeat one demo, append its ID, for example `week-04-restore`.
 
 In the printed test profile, `exports` holds copies of the actual ZIPs from Downloads. Keep the per-phase logs and verification screenshots. Check the SQL editor file against the selected demo and the database port against the published port. Close only the test DBeaver workspaces when finished.
 
 For the student pass, set `INF1099_EXPORTED_ZIPS` to this exports directory and run `python3 -Bu tooling/scripts/rehearse_packages.py` from INF1099. Set `INF1099_STUDENT_PORTS=1` in a clean environment to use the exact student ports and project names. The runner refuses existing project resources, including saved volumes. It verifies archive contents, extracts to a fresh directory, checks expected rejections before Run and after Stop, runs twice and checks cleanup. Never substitute a second build of the ZIP for this test. Report UI and standalone results separately from mocks and layout checks.
+
+### Live language and display checks
+
+Set `PRESENTER_LANGUAGE` to `en` or `fr` and `PRESENTER_LAYOUT` to `one-screen` or `two-screen` before running `npm run test:vscode -- --live-all`. Run one combination at a time. The four combinations use the same isolated Docker ports. Keep the results for each run in its own test profile.
+
+For a dual-screen class, select **Two screens** and present. If the PDF is beside the notes, use **Move Editor into New Window** on the Student PDF tab and move that window to the second display. Check that only the PDF is visible there. Keep the notes and terminal on the instructor display.
+
+The macOS dual-display test requires two extended displays and permission to position the test window through System Events. The test host uses the VS Code command for detaching the student editor. It moves only the test instance's Student PDF window. Check both screen rectangles, slide number and absence of private controls after every action. Retain the display logs and both Verify screenshots. The side-by-side editor test alone cannot establish display separation.
+
+For each checkpoint, check translated controls, matching teacher notes, expected results, troubleshooting, the exported file list, DBeaver where applicable and the five Docker actions. Compare ZIP contents across all four combinations. Distinguish language-specific teaching material from shell output and the English VS Code interface.

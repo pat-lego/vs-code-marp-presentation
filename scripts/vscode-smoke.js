@@ -62,7 +62,7 @@ async function openWeek(page, sidebar, key, language, layout) {
   await sidebar.selectOption("#layout", layout);
   await sidebar.click("#load");
   await sidebar.waitForFunction(label => document.querySelector("#header").textContent.includes(label),
-    "Week " + week + " · " + language.toUpperCase());
+    (week === "00" ? (language === "fr" ? "Cours 0" : "Course 0") : "Week " + week) + " · " + language.toUpperCase());
   await sidebar.click("#present");
   const student = await findFrame(page, "#viewer canvas#page", before);
   const notes = await findFrame(page, "#note", before);
@@ -210,12 +210,12 @@ async function run(language, layout) {
     if (exhaustive) {
       let count = 0;
       for (const [key, unit] of Object.entries(units)) {
-        const session = key === "week-01" ? first : await openWeek(page, sidebar, key, language, layout);
+        const session = key === "week-01" && count === 0 ? first : await openWeek(page, sidebar, key, language, layout);
         count += await checkDeck(session, unit, key === "week-01" ? () =>
           page.screenshot({ path: path.join(work, "Countdown-" + language + "-" + layout + ".png"), scale: "css" })
           : null);
       }
-      console.log("VS Code rendered", count, "slides across", Object.keys(units).length, "weeks", language, layout);
+      console.log("VS Code rendered", count, "slides across", Object.keys(units).length, "decks", language, layout);
     }
   } catch (error) {
     console.error(logs.slice(-1200), page?.frames().map(f => f.url().split("?")[0].slice(0, 120)));

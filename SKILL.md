@@ -2,6 +2,12 @@
 
 This file is the permanent engineering contract for the VS Code Course Presenter extension. Any agent or developer modifying this repository must follow it. Passing a few unit tests is not sufficient evidence for a presentation feature.
 
+## Course 0 and evidence
+
+Exercise the orientation as the first unit in every language and layout. Check the localized Course 0 label, zero-valued coordinates, empty activity list, absence of demo controls and countdowns, and the transition back to Week 1. Preserve Week 1 for older courses. Verify both light and dark covers with rendered pixel checks. A blank canvas fails regardless of theme.
+
+Run the course answer review before accepting changes to localized content. Match actual visible inputs, table and field names, ports and answer units against the lecturer's notes. Retain the literal SQL identifiers across translations. Check each illustrated tool and its student link in the PDF. Exclude private answers from all student surfaces.
+
 ## Definition of done
 
 A change is complete only when:
@@ -37,7 +43,7 @@ For every course supported by the extension, exhaustive UI coverage must iterate
 - student PDF page count versus instructor slide count;
 - presentation, lab, quiz and demo availability as declared by the manifest.
 
-For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 56 presentation sessions, 1,420 slide states, 60 demo sessions and 360 mocked demo phases.
+For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 60 presentation sessions, 1,604 slide states, 60 demo sessions and 360 mocked demo phases.
 
 ### Commands
 
@@ -129,7 +135,7 @@ npm install
 npm run test:all
 npm run package
 npm run test:vscode
-code --install-extension vs-code-marp-presentation-0.8.1.vsix --force
+code --install-extension vs-code-marp-presentation-0.9.0.vsix --force
 ```
 
 The VSIX is a build artifact and is ignored by Git. Reload VS Code after replacing an installed build.

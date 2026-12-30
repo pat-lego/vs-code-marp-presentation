@@ -389,6 +389,11 @@ function findCourseManifest(rootPath) {
   return undefined;
 }
 
+function unitLabel({ weekKey, language }) {
+  if (weekKey === "00") return language === "fr" ? "Cours 0" : "Course 0";
+  return "Week " + weekKey;
+}
+
 function sidebarHtml(webview) {
   const token = nonce();
   return `<!doctype html>
@@ -501,6 +506,11 @@ function sidebarHtml(webview) {
     document.getElementById('assignment').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'assignment' }));
     document.getElementById('quiz').addEventListener('click', () => vscode.postMessage({ type: 'openResource', resource: 'quiz' }));
     document.getElementById('demo').addEventListener('click', () => vscode.postMessage({ type: 'demo' }));
+    function localizeOrientation() {
+      const option = week.querySelector('option[value="00"]');
+      if (option?.dataset[language.value]) option.textContent = option.dataset[language.value];
+    }
+    language.addEventListener('change', localizeOrientation);
     window.addEventListener('message', (event) => {
       const data = event.data || {};
       if (data.type !== 'state') return;
@@ -514,6 +524,8 @@ function sidebarHtml(webview) {
           const option = document.createElement('option');
           option.value = item.weekKey;
           option.textContent = item.label;
+          if (item.titles?.en) option.dataset.en = item.titles.en;
+          if (item.titles?.fr) option.dataset.fr = item.titles.fr;
           week.appendChild(option);
         }
         week.value = selected || '';
@@ -525,6 +537,7 @@ function sidebarHtml(webview) {
         language.value = data.resolved.language;
         weekSummary.textContent = data.resolved.objective || '';
       }
+      localizeOrientation();
       if (!data.resolved) { card.hidden = true; return; }
       card.hidden = false;
       document.getElementById('header').textContent = data.resolved.header;
@@ -580,7 +593,8 @@ class CourseNavigatorProvider {
       const title = localized(unit.title, manifest.defaultLanguage || "en") || `Week ${weekKey}`;
       return {
         weekKey,
-        label: `Week ${weekKey} · ${title}`,
+        label: weekKey === "00" ? title : `Week ${weekKey} · ${title}`,
+        titles: weekKey === "00" ? unit.title : null,
         title,
         objective: localized(unit.objective, manifest.defaultLanguage || "en"),
         hasAssignment: Boolean(unit.assignment),
@@ -590,7 +604,7 @@ class CourseNavigatorProvider {
       };
     }).sort((left, right) => left.weekKey.localeCompare(right.weekKey, undefined, { numeric: true }));
     const resolved = this.current && {
-      header: `${this.current.resolved.courseId} · Week ${this.current.resolved.weekKey} · ${this.current.resolved.language.toUpperCase()} · ${this.current.resolved.title}`,
+      header: `${this.current.resolved.courseId} · ${unitLabel(this.current.resolved)} · ${this.current.resolved.language.toUpperCase()}${this.current.resolved.weekKey === "00" ? "" : " · " + this.current.resolved.title}`,
       weekKey: this.current.resolved.weekKey,
       language: this.current.resolved.language,
       objective: this.current.resolved.objective,
@@ -680,7 +694,7 @@ class CourseNavigatorProvider {
     await openLinkedPresenter({
       pdfPath: this.current.pdfPath,
       instructorPath: this.current.instructorPath,
-      title: `${this.current.resolved.courseId} Week ${this.current.resolved.weekKey} ${this.current.resolved.language.toUpperCase()}`,
+      title: `${this.current.resolved.courseId} ${unitLabel(this.current.resolved)} ${this.current.resolved.language.toUpperCase()}`,
       resolved: this.current.resolved,
       manifestRoot: this.current.manifestRoot,
       layout: this.presentationLayout,
@@ -894,7 +908,7 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
     presentationLayout,
   };
   const header = resolved
-    ? `${resolved.courseId} · Week ${resolved.weekKey} · ${resolved.language.toUpperCase()} · ${resolved.title}`
+    ? `${resolved.courseId} · ${unitLabel(resolved)} · ${resolved.language.toUpperCase()}${resolved.weekKey === "00" ? "" : " · " + resolved.title}`
     : "Direct file presentation";
   session.presentationPanel = vscode.window.createWebviewPanel(
     "marpStudentPresentation",
@@ -968,7 +982,7 @@ async function openCourseCoordinate() {
     vscode.window.showErrorMessage(`Could not read course manifest: ${error.message}`);
     return;
   }
-  const defaultCoordinate = `${typeof manifest.course === "object" ? manifest.course.id : manifest.course || "course"}:week-01`;
+  const defaultCoordinate = `${typeof manifest.course === "object" ? manifest.course.id : manifest.course || "course"}:${manifest.units?.["week-00"] ? "week-00" : "week-01"}`;
   const coordinate = await vscode.window.showInputBox({
     prompt: "Enter a course coordinate",
     placeHolder: "INF1099:week-03 or INF1099:week-03:fr",
@@ -992,7 +1006,7 @@ async function openCourseCoordinate() {
     await openLinkedPresenter({
       pdfPath,
       instructorPath,
-      title: `${resolved.courseId} Week ${resolved.weekKey} ${resolved.language.toUpperCase()}`,
+      title: `${resolved.courseId} ${unitLabel(resolved)} ${resolved.language.toUpperCase()}`,
       resolved,
       manifestRoot,
     });

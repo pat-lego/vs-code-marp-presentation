@@ -84,6 +84,13 @@ test("parseCourseCoordinate accepts a week and optional language", () => {
   });
 });
 
+test("Course 0 accepts short and localized coordinates", () => {
+  for (const part of ["0", "week-00", "semaine-00"]) {
+    assert.equal(parseCourseCoordinate("INF1099:" + part + ":fr").weekKey, "00");
+  }
+  assert.throws(() => parseCourseCoordinate("INF1099:-1"));
+});
+
 test("parseCourseCoordinate rejects malformed coordinates", () => {
   assert.throws(() => parseCourseCoordinate("INF1099"), /course:week/);
   assert.throws(() => parseCourseCoordinate("INF1099:week-03:es"), /Language/);

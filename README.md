@@ -14,6 +14,12 @@ Tool names on the setup slides link to installation guides. Click a linked name 
 
 The extension does not generate PDFs. Generate the student PDF with Marp first, then select that PDF and the matching instructor Markdown file when the command opens the file pickers.
 
+## Open Course 0
+
+Choose **Course 0** or **Cours 0** at the top of the week picker, select the language, click **Start class**, then **Present**. This orientation covers the schedule, grading and tools. It has no graded resources or live demo. In INF1099 the first eleven slides introduce the term. Use slides 12–31 as a visual reference when teaching each tool.
+
+Deep links accept `INF1099:week-00:fr` and `INF1099:0:en`. The command prompt suggests the orientation when present. Older manifests can still start at Week 1.
+
 ## Normal instructor flow
 
 The coordinate syntax is a deep-link and automation interface, not the normal classroom UI. For a part-time instructor preparing a class:

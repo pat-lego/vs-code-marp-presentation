@@ -70,10 +70,10 @@ test("Week 1 EN survives resize and navigation during first paint at 2x", async 
   await assertUprightCover(page);
 });
 
-async function waitForPage(page, number) {
+async function waitForPage(page, number, darkCover = false) {
   await page.waitForFunction(n => !document.querySelector("#error").hidden ||
     document.querySelector("#page").dataset.page === String(n), number, { timeout: 10000 });
-  const result = await page.evaluate(() => {
+  const result = await page.evaluate(dark => {
     const canvas = document.querySelector("#page");
     const visible = selector => document.querySelector(selector).getClientRects().length > 0;
     const sample = document.createElement("canvas");
@@ -82,15 +82,17 @@ async function waitForPage(page, number) {
     const ctx = sample.getContext("2d");
     ctx.drawImage(canvas, 0, 0, sample.width, sample.height);
     const values = ctx.getImageData(0, 0, sample.width, sample.height).data;
-    let paper = 0, ink = 0;
+    let paper = 0, ink = 0, navy = 0, lettering = 0;
     for (let i = 0; i < values.length; i += 4) {
+      if (values[i] < 30 && values[i + 1] > 40 && values[i + 2] > 65) navy++;
+      if (values[i] > 150 && values[i + 1] > 150 && values[i + 2] > 150) lettering++;
       if (values[i] > 240) paper++;
       if (values[i] < 215) ink++;
     }
     return { error: document.querySelector("#error").textContent, visible: visible("#page"),
       loading: visible("#loading"), failed: visible("#error"), number: Number(canvas.dataset.page),
-      content: paper > 100 && ink > 10 };
-  });
+      content: dark ? navy > 10000 && lettering > 50 : paper > 100 && ink > 10 };
+  }, darkCover);
   assert.deepEqual(result, { error: "", visible: true, loading: false, failed: false, number, content: true });
 }
 
@@ -216,7 +218,7 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
             assert.deepEqual(message, { type: "setPage", index }, label);
             await viewer.evaluate(data => window.dispatchEvent(new MessageEvent("message", { data })), message);
           }
-          await waitForPage(viewer, index + 1);
+          await waitForPage(viewer, index + 1, /_class: lead/.test(studentSlides[index]));
           if (/_class: case (rule|relation|rejects)/.test(studentSlides[index])) {
             const marked = await viewer.locator("#page").evaluate(canvas => {
               const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
@@ -264,7 +266,7 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
     }
   }
   console.log("Chromium rendered", states, "PDF pages with matching notes in", sessions, "sessions.");
-  assert.equal(sessions, 56);
+  assert.equal(sessions, 60);
   // Count each page independently of the instructor markdown used for navigation.
   const { getDocument } = require("pdfjs-dist/build/pdf.js");
   let pages = 0;
@@ -276,5 +278,5 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
     }
   }
   assert.equal(states, 2 * pages);
-  assert.equal(pages, 710, "Update the reviewed course baseline if pages change");
+  assert.equal(pages, 802, "Update the reviewed course baseline if pages change");
 });

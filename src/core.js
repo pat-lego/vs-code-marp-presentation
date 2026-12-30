@@ -102,7 +102,7 @@ function parseCourseCoordinate(coordinate) {
   if (parts.length < 2 || parts.length > 3 || !parts[0]) {
     throw new Error("Use course:week or course:week:language, for example INF1099:week-01:fr");
   }
-  const weekMatch = parts[1].match(/^(?:week|semaine)?[-_ ]?(\d{1,2})$/i);
+  const weekMatch = parts[1].match(/^(?:(?:week|semaine)[-_ ]?)?(\d{1,2})$/i);
   if (!weekMatch) {
     throw new Error("The week must look like week-01 or 01");
   }
@@ -111,9 +111,6 @@ function parseCourseCoordinate(coordinate) {
     throw new Error("Language must be en or fr");
   }
   const weekNumber = Number(weekMatch[1]);
-  if (weekNumber < 1 || weekNumber > 99) {
-    throw new RangeError("Week must be between 1 and 99");
-  }
   return { courseId: parts[0], weekNumber, weekKey: String(weekNumber).padStart(2, "0"), language };
 }
 

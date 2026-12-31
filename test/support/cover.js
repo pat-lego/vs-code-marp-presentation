@@ -18,8 +18,9 @@ async function assertUprightCover(page) {
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const offset = (y * width + x) * 4;
-        const red = pixels[offset], blue = pixels[offset + 2];
-        if (red < 100 && blue > red + 35) {
+        const red = pixels[offset], green = pixels[offset + 1], blue = pixels[offset + 2];
+        // Teal agenda labels occur in both halves. Only count the navy course code.
+        if (red < 100 && blue > green + 20 && blue > red + 35) {
           if (y < height / 2) blueTop++;
           else blueBottom++;
         }

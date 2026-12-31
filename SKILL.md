@@ -8,6 +8,8 @@ Exercise the orientation as the first unit in every language and layout. Check t
 
 Run the course answer review before accepting changes to localized content. Match actual visible inputs, table and field names, ports and answer units against the lecturer's notes. Retain the literal SQL identifiers across translations. Check each illustrated tool and its student link in the PDF. Exclude private answers from all student surfaces.
 
+Check one teaching part per learning objective in every teaching week and language. Confirm the numbered agenda and two-bullet previews agree, including Week 2’s four parts. The exported PDF owns the bottom-left part number and short title, and the bottom-right page number. Verify both remain visible in both layouts. Keep covers and appendices outside the part sequence. After repagination, verify cue alignment, absolute demo and event triggers and live versus appendix counts.
+
 ## Definition of done
 
 A change is complete only when:
@@ -43,7 +45,7 @@ For every course supported by the extension, exhaustive UI coverage must iterate
 - student PDF page count versus instructor slide count;
 - presentation, lab, quiz and demo availability as declared by the manifest.
 
-For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 60 presentation sessions, 2,196 slide states, 68 demo sessions and 340 mocked demo phases.
+For every unit with a demo, test every phase in every supported language and screen layout. The current INF1099 run is the reference level: 60 presentation sessions, 2,256 slide states, 68 demo sessions and 340 mocked demo phases.
 
 ### Commands
 

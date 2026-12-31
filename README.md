@@ -182,7 +182,7 @@ French decks use `Speaker notes (fr):`. Older `Speaker notes (English only):` co
 
 ## INF1099 classroom launch
 
-Check Week 1 slides 18, 30 and 36 for connection, constraints and indexing. Week 4 has monitoring and recovery on slides 14 and 21. Each other teaching week has one demo. The outline has none. Week 14 uses page 11 for the demo and ends live teaching on page 16.
+Check Week 1 slides 18, 30 and 36 for connection, constraints and indexing. Week 4 has monitoring and recovery on slides 15 and 22. Each other teaching week has one demo. The outline has none. Week 14 uses page 11 for the demo and ends live teaching on page 17.
 
 Run `npm run test:vscode -- --packages` to exercise folder switching, export and terminal access in a disposable workspace.
 

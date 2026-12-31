@@ -177,7 +177,7 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
   });
   let notesHtml;
   await notes.route("**/*", route => route.fulfill({ contentType: "text/html", body: notesHtml }));
-  let sessions = 0, states = 0;
+  let sessions = 0, states = 0, partPages = 0;
   for (const [key, unit] of Object.entries(units)) {
     for (const [language, deck] of Object.entries(unit.presentation)) {
       const expected = extractNotesBySlide(fs.readFileSync(path.join(root, deck.instructorMarkdown), "utf8"));
@@ -227,6 +227,25 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
             await viewer.evaluate(data => window.dispatchEvent(new MessageEvent("message", { data })), message);
           }
           await waitForPage(viewer, index + 1, /_class: lead/.test(studentSlides[index]), /_class: topic/.test(studentSlides[index]));
+          if (key !== "week-00" && index > 0 && index < unit.liveSlides) {
+            // Check the displayed canvas, including the bottom edge in a short split editor.
+            const visible = await viewer.evaluate(() => {
+              const canvas = document.querySelector("#page");
+              const { width, height } = canvas;
+              const area = canvas.getBoundingClientRect();
+              if (area.bottom > innerHeight + 1 || area.left < -1 || area.right > innerWidth + 1) return false;
+              const band = canvas.getContext("2d").getImageData(0, Math.floor(height * .94), width, Math.floor(height * .04)).data;
+              let left = 0, right = 0;
+              for (let i = 0; i < band.length; i += 4) {
+                const x = (i / 4 % width) / width;
+                if (x > .04 && x < .24 && band[i] < 180 && band[i + 1] > band[i] + 20) left++;
+                if (x > .93 && band[i] < 215) right++;
+              }
+              return left > 5 && right > 1;
+            });
+            assert.ok(visible, key + "/" + language + "/" + layout + " footer " + (index + 1));
+            partPages++;
+          }
           if (/_class: case (rule|relation|rejects)/.test(studentSlides[index])) {
             const marked = await viewer.locator("#page").evaluate(canvas => {
               const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
@@ -286,5 +305,6 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
     }
   }
   assert.equal(states, 2 * pages);
-  assert.equal(pages, 1098, "Update the reviewed course baseline if pages change");
+  assert.equal(partPages, 1580, "Every teaching footer in both layouts");
+  assert.equal(pages, 1128, "Update the reviewed course baseline if pages change");
 });

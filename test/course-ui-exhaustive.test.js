@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const { expectedWarning, displayedNote } = require("./support/event-expectations");
+const { expectedWarning, displayedNote, expectedProgress } = require("./support/event-expectations");
 const { extractNotesBySlide } = require("../src/core");
 const { createMockVscode } = require("./support/mock-vscode");
 const {
@@ -106,7 +106,13 @@ async function exerciseEverySlide(notesPanel, expectedNotes, label, unit, langua
     assert.equal(cue.textContent, expected, label + " warning " + number);
     assert.equal(cue.hidden, !expected, label + " visibility " + number);
   };
-  const progress = n => (language === "fr" ? "Diapositive " + n + " sur " : "Slide " + n + " of ") + expectedNotes.length;
+  const progress = n => expectedProgress(language, n, unit.liveSlides, expectedNotes.length);
+  function assertBar(page) {
+    const live = unit.liveSlides;
+    const fraction = page <= live ? page / live : (page - live) / (expectedNotes.length - live);
+    const width = parseFloat(dom.window.document.querySelector("#progress-fill").style.width);
+    assert.ok(Math.abs(width - 100 * fraction) < 0.001, label + " progress bar on " + page);
+  }
   assert.equal(dom.window.document.documentElement.lang, language);
   assert.equal(dom.window.document.querySelector("#progress").textContent, progress(1), `${label}: initial slide`);
   for (let index = 0; index < expectedNotes.length; index += 1) {
@@ -119,6 +125,7 @@ async function exerciseEverySlide(notesPanel, expectedNotes, label, unit, langua
     }
     const selected = unit.demos.find(d => d.triggerSlide === index + 1);
     if (selected) assert.equal(dom.window.document.querySelector("#demo-select").selectedIndex, unit.demos.indexOf(selected));
+    assertBar(index + 1);
     checkCue(index + 1);
     const section = dom.window.document.querySelector("#sources");
     assert.equal(section.hidden, !links[index].length);
@@ -146,12 +153,15 @@ async function exerciseEverySlide(notesPanel, expectedNotes, label, unit, langua
     assert.equal(outbound.length, 1, `${label}: previous message ${index}`);
     assert.equal(outbound[0].index, index - 1, `${label}: previous message index ${index}`);
     dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "setIndex", index: index - 1 } }));
+    assertBar(index);
+    assert.equal(dom.window.document.querySelector("#progress").textContent, progress(index));
     checkCue(index);
   }
   // Simulate host jumps without stepping through the intervening slides.
   outbound.length = 0;
   for (const index of [expectedNotes.length - 1, 10, 11, 0].filter(i => i < expectedNotes.length)) {
     dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "setIndex", index } }));
+    assertBar(index + 1);
     checkCue(index + 1);
     assert.equal(outbound.length, 0);
   }

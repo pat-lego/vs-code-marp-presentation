@@ -27,4 +27,14 @@ function displayedNote(text) {
   return text.split("\n").map(line => line.replace(/^(\*{1,2})(.+)\1$/, "$2")).join("\n");
 }
 
-module.exports = { expectedWarning, displayedNote };
+function expectedProgress(language, page, live, pages) {
+  if (page <= live) {
+    return language === "fr" ? "Diapositive " + page + " sur " + live : "Slide " + page + " of " + live;
+  }
+  const appendix = language === "fr"
+    ? "Annexe " + (page - live) + " sur " + (pages - live)
+    : "Appendix " + (page - live) + " of " + (pages - live);
+  return appendix + " · p. " + page;
+}
+
+module.exports = { expectedWarning, displayedNote, expectedProgress };

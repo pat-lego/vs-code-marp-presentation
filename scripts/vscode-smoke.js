@@ -1,5 +1,5 @@
 "use strict";
-const { expectedWarning, displayedNote } = require("../test/support/event-expectations");
+const { expectedWarning, displayedNote, expectedProgress } = require("../test/support/event-expectations");
 
 const assert = require("node:assert/strict");
 const { execFileSync, spawn } = require("node:child_process");
@@ -41,7 +41,7 @@ async function findFrame(page, selector, previous = new Set()) {
   });
 }
 
-async function checkSlide(student, notes, expected, language, number) {
+async function checkSlide(student, notes, expected, language, number, liveSlides) {
   await student.waitForFunction(n =>
     document.querySelector("#page").dataset.page === String(n) || !document.querySelector("#error").hidden,
   number, { timeout: 15000 });
@@ -49,7 +49,7 @@ async function checkSlide(student, notes, expected, language, number) {
   assert.equal(await student.locator("#loading").isVisible(), false);
   assert.equal(await student.locator("#page").isVisible(), true);
   assert.equal(await notes.locator("#note").textContent(), displayedNote(expected[number - 1]));
-  assert.equal(await notes.locator("#progress").textContent(), (language === "fr" ? "Diapositive " + number + " sur " : "Slide " + number + " of ") + expected.length);
+  assert.equal(await notes.locator("#progress").textContent(), expectedProgress(language, number, liveSlides, expected.length));
   assert.ok(await notes.locator("#note").evaluate(el => {
     const bounds = el.getBoundingClientRect();
     return bounds.top >= 0 && bounds.bottom <= innerHeight;
@@ -76,7 +76,7 @@ async function openWeek(page, sidebar, key, language, layout) {
   const notes = await findFrame(page, "#note", before);
   const deck = path.join(root, units[key].presentation[language].instructorMarkdown);
   const expected = extractNotesBySlide(fs.readFileSync(deck, "utf8"));
-  await checkSlide(student, notes, expected, language, 1);
+  await checkSlide(student, notes, expected, language, 1, units[key].liveSlides);
   assert.equal(await notes.locator("html").getAttribute("lang"), language);
   const cited = fs.readFileSync(deck, "utf8").split("\n---\n")[1].includes("\nSources:\n");
   const summary = notes.locator("#sources summary");
@@ -101,7 +101,7 @@ async function checkDeck(session, unit, capture) {
   for (let number = 1; number <= expected.length; number++) {
     if (number > 1) {
       await notes.evaluate(() => document.getElementById("next").click());
-      await checkSlide(student, notes, expected, language, number);
+      await checkSlide(student, notes, expected, language, number, unit.liveSlides);
     }
     const status = await notes.evaluate(() => {
       const cue = document.querySelector("#checkpoint");
@@ -183,31 +183,31 @@ async function run(language, layout) {
     for (const [frame, selector] of [[student, "#page"], [notes, "#note"]]) {
       await frame.click(selector);
       await page.keyboard.press("Space");
-      await checkSlide(student, notes, expected, language, 2);
+      await checkSlide(student, notes, expected, language, 2, units["week-01"].liveSlides);
       await page.keyboard.press("Backspace");
-      await checkSlide(student, notes, expected, language, 1);
+      await checkSlide(student, notes, expected, language, 1, units["week-01"].liveSlides);
     }
     await notes.click("#next");
-    await checkSlide(student, notes, expected, language, 2);
+    await checkSlide(student, notes, expected, language, 2, units["week-01"].liveSlides);
     await page.keyboard.press("Space");
-    await checkSlide(student, notes, expected, language, 3);
+    await checkSlide(student, notes, expected, language, 3, units["week-01"].liveSlides);
     assert.equal(await notes.locator("#note strong").count(), 1);
     assert.equal(await notes.locator("#note em").count(), 1);
     await page.screenshot({ path: path.join(work, "Question-" + language + "-" + layout + ".png"), scale: "css" });
     await page.keyboard.press("Backspace");
-    await checkSlide(student, notes, expected, language, 2);
+    await checkSlide(student, notes, expected, language, 2, units["week-01"].liveSlides);
     // Make the host deliver several messages while a page can still be painting.
     await notes.evaluate(() => {
       for (let i = 0; i < 6; i++) document.getElementById("next").click();
       for (let i = 0; i < 3; i++) document.getElementById("previous").click();
     });
-    await checkSlide(student, notes, expected, language, 5);
+    await checkSlide(student, notes, expected, language, 5, units["week-01"].liveSlides);
     for (let n = 4; n >= 2; n--) {
       await notes.click("#previous");
-      await checkSlide(student, notes, expected, language, n);
+      await checkSlide(student, notes, expected, language, n, units["week-01"].liveSlides);
     }
     await notes.click("#previous");
-    await checkSlide(student, notes, expected, language, 1);
+    await checkSlide(student, notes, expected, language, 1, units["week-01"].liveSlides);
     await assertUprightCover(student);
     const capture = path.join(work, "Week-01-" + language + "-" + layout + ".png");
     await page.screenshot({ path: capture, scale: "css" });
@@ -227,7 +227,7 @@ async function run(language, layout) {
           } catch { return false; }
         });
         await page.locator(".explorer-viewlet").first().waitFor();
-        await checkSlide(student, notes, expected, language, 1);
+        await checkSlide(student, notes, expected, language, 1, units["week-01"].liveSlides);
       }
       await page.screenshot({ path: path.join(work, "DemoFolder.png"), scale: "css" });
       await notes.click('[data-package="terminal"]');

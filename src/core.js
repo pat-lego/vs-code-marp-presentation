@@ -197,6 +197,7 @@ function resolveCourseCoordinate(manifest, coordinate, requestedLanguage) {
       ? (week.title[language] || week.title.en || week.title.fr)
       : (week.title || `Week ${parsed.weekKey}`),
     objective: localized(week.objective),
+    liveSlides: week.liveSlides,
     presentation,
     lab: localized(week.lab),
     quiz: localized(week.quiz),

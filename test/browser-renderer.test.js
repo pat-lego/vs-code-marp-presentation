@@ -70,10 +70,10 @@ test("Week 1 EN survives resize and navigation during first paint at 2x", async 
   await assertUprightCover(page);
 });
 
-async function waitForPage(page, number, darkCover = false) {
+async function waitForPage(page, number, darkCover = false, topic = false) {
   await page.waitForFunction(n => !document.querySelector("#error").hidden ||
     document.querySelector("#page").dataset.page === String(n), number, { timeout: 10000 });
-  const result = await page.evaluate(dark => {
+  const result = await page.evaluate(([dark, isTopic]) => {
     const canvas = document.querySelector("#page");
     const visible = selector => document.querySelector(selector).getClientRects().length > 0;
     const sample = document.createElement("canvas");
@@ -82,17 +82,25 @@ async function waitForPage(page, number, darkCover = false) {
     const ctx = sample.getContext("2d");
     ctx.drawImage(canvas, 0, 0, sample.width, sample.height);
     const values = ctx.getImageData(0, 0, sample.width, sample.height).data;
-    let paper = 0, ink = 0, navy = 0, lettering = 0;
+    let paper = 0, ink = 0, navy = 0, lettering = 0, tint = 0, stripe = 0, text = 0;
     for (let i = 0; i < values.length; i += 4) {
       if (values[i] < 30 && values[i + 1] > 40 && values[i + 2] > 65) navy++;
       if (values[i] > 150 && values[i + 1] > 150 && values[i + 2] > 150) lettering++;
+      // Section previews have a pale blue background and a teal left edge.
+      // Require actual ink inside the page, independent of the edge.
+      const [r, g, b] = values.subarray(i, i + 3);
+      const x = i / 4 % sample.width;
+      if (r >= 236 && r <= 242 && g >= 243 && b >= 247) tint++;
+      if (x < 3 && r < 55 && g > 90 && b > 80) stripe++;
+      if (x > 10 && x < 145 && r < 190 && g < 210) text++;
       if (values[i] > 240) paper++;
       if (values[i] < 215) ink++;
     }
     return { error: document.querySelector("#error").textContent, visible: visible("#page"),
       loading: visible("#loading"), failed: visible("#error"), number: Number(canvas.dataset.page),
-      content: dark ? navy > 10000 && lettering > 50 : paper > 100 && ink > 10 };
-  }, darkCover);
+      content: isTopic ? tint > 10000 && stripe > 65 && text > 20
+        : dark ? navy > 10000 && lettering > 50 : paper > 100 && ink > 10 };
+  }, [darkCover, topic]);
   assert.deepEqual(result, { error: "", visible: true, loading: false, failed: false, number, content: true });
 }
 
@@ -146,7 +154,7 @@ test("latest pre-load selection survives worker startup and burst navigation", a
   await page.goto(origin);
   await waitForPage(page, 4);
   await page.evaluate(() => [5, 6, 8, 4, 7, 9, 2, 1].forEach(window.selectPage));
-  await waitForPage(page, 2);
+  await waitForPage(page, 2, false, true);
   await page.evaluate(() => window.selectPage(0));
   await waitForPage(page, 1);
   await assertUprightCover(page);
@@ -218,7 +226,7 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
             assert.deepEqual(message, { type: "setPage", index }, label);
             await viewer.evaluate(data => window.dispatchEvent(new MessageEvent("message", { data })), message);
           }
-          await waitForPage(viewer, index + 1, /_class: lead/.test(studentSlides[index]));
+          await waitForPage(viewer, index + 1, /_class: lead/.test(studentSlides[index]), /_class: topic/.test(studentSlides[index]));
           if (/_class: case (rule|relation|rejects)/.test(studentSlides[index])) {
             const marked = await viewer.locator("#page").evaluate(canvas => {
               const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
@@ -278,5 +286,5 @@ test("paint every INF1099 page and check matching visible notes in both layouts"
     }
   }
   assert.equal(states, 2 * pages);
-  assert.equal(pages, 1036, "Update the reviewed course baseline if pages change");
+  assert.equal(pages, 1098, "Update the reviewed course baseline if pages change");
 });

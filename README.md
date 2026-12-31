@@ -111,6 +111,10 @@ Each unit declares a `demos` array. Use `[]` for a unit without demos. See `INF1
 "run": [{"label": "run", "command": {"runtime": "python", "script": "demo.py", "arguments": ["run"]}}]
 ~~~
 
+## Slide and appendix counters
+
+Set `liveSlides` to the last live PDF page of each unit. The counter and progress bar reach the live total there. Next and Space continue into a separately counted appendix, with the absolute PDF page shown for lookup. Previous and Backspace return across the same boundary. The notes, diagrams and events always follow the absolute page. Direct files and manifests without a valid boundary use the entire PDF.
+
 ## Instructor event countdowns
 
 The presenter automatically uses the unit's `demos[].triggerSlide`. For breaks, quizzes, workshops or manual demonstrations, add an optional `events` list beside `demo` in the same week in `course.json`.
@@ -178,7 +182,7 @@ French decks use `Speaker notes (fr):`. Older `Speaker notes (English only):` co
 
 ## INF1099 classroom launch
 
-Check Week 1 slides 17, 28 and 33 for connection, constraints and indexing. Week 4 has monitoring and recovery on slides 13 and 19. Each other teaching week has one demo. The outline has none. Week 14 uses page 10 for the demo and ends live teaching on page 14.
+Check Week 1 slides 18, 30 and 36 for connection, constraints and indexing. Week 4 has monitoring and recovery on slides 14 and 21. Each other teaching week has one demo. The outline has none. Week 14 uses page 11 for the demo and ends live teaching on page 16.
 
 Run `npm run test:vscode -- --packages` to exercise folder switching, export and terminal access in a disposable workspace.
 

@@ -197,6 +197,10 @@ function notesHtml(webview, notesForSlides, context) {
     const talkTrack = document.getElementById('talk-track');
     const demoOutput = document.getElementById('demo-output');
     const demoStatus = document.getElementById('demo-status');
+    // Keep absolute PDF indices for navigation, citations, notes and event triggers.
+    // A direct presentation or older manifest has one continuous section.
+    const live = Number.isInteger(context.liveSlides) && context.liveSlides > 0 &&
+      context.liveSlides <= notes.length ? context.liveSlides : notes.length;
     const progress = document.getElementById('progress');
     const progressFill = document.getElementById('progress-fill');
     const note = document.getElementById('note');
@@ -316,9 +320,14 @@ function notesHtml(webview, notesForSlides, context) {
       document.getElementById('previous').disabled = index === 0;
       document.getElementById('next').disabled = index === notes.length - 1;
       document.documentElement.scrollTop = 0;
-      progress.textContent = (fr ? 'Diapositive ' : 'Slide ') + (index + 1) + (fr ? ' sur ' : ' of ') + notes.length;
+      const appendix = index >= live;
+      const position = index + 1 - (appendix ? live : 0);
+      const total = appendix ? notes.length - live : live;
+      const section = appendix ? (fr ? 'Annexe' : 'Appendix') : (fr ? 'Diapositive' : 'Slide');
+      progress.textContent = section + ' ' + position + (fr ? ' sur ' : ' of ') + total +
+        (appendix ? ' · p. ' + (index + 1) : '');
       showSources();
-      progressFill.style.width = (((index + 1) / notes.length) * 100) + '%';
+      progressFill.style.width = ((position / total) * 100) + '%';
       note.replaceChildren();
       // Render only authored whole-line emphasis. Never parse instructor text as HTML.
       notes[index].split('\\n').forEach((line, i) => {
@@ -991,7 +1000,7 @@ async function openLinkedPresenter({ pdfPath, instructorPath, title, resolved, m
   current.presentationPanel.webview.html = presentationHtml(pdfPath, notes.length);
   session.notesPanel.webview.html = notesHtml(session.notesPanel.webview, notes, {
     header,
-    choices, references, language,
+    choices, references, language, liveSlides: resolved?.liveSlides,
     warnings: buildEventWarnings(choices[0]?.plan, [...(resolved?.events || []),
       ...choices.slice(1).map(({plan}) => ({ triggerSlide: plan.triggerSlide, label: plan.title }))], notes.length, language),
   });
